@@ -1,0 +1,91 @@
+from collections.abc import Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+from payments_service.main import app
+from sandbox_common.chaos import chaos
+from sandbox_common.release import release
+
+CHARGE = {"order_id": 1, "amount": 10}
+
+
+@pytest.fixture
+def client() -> Iterator[TestClient]:
+    chaos.reset()
+    release.reset()
+    with TestClient(app) as test_client:
+        yield test_client
+    chaos.reset()
+    release.reset()
+
+
+def test_charge_defaults_currency_to_usd(client: TestClient) -> None:
+    response = client.post("/charge", json=CHARGE)
+    assert response.status_code == 200
+    assert response.json()["currency"] == "USD"
+    assert response.json()["charge_id"].startswith("ch_")
+
+
+def test_charge_normalises_currency(client: TestClient) -> None:
+    response = client.post("/charge", json={**CHARGE, "currency": "eur"})
+    assert response.json()["currency"] == "EUR"
+
+
+@pytest.mark.parametrize(
+    "body", [{"order_id": 1, "amount": 0}, {"order_id": 1, "amount": 5, "currency": "EURO"}, {}]
+)
+def test_invalid_requests_are_rejected(client: TestClient, body: dict[str, object]) -> None:
+    assert client.post("/charge", json=body).status_code == 422
+
+
+def test_bad_release_fails_only_without_currency(client: TestClient) -> None:
+    client.put("/admin/chaos", json={"strict_currency": True})
+
+    assert client.post("/charge", json={**CHARGE, "currency": "EUR"}).status_code == 200
+    assert client.post("/charge", json=CHARGE).status_code == 500
+
+
+def test_bad_release_logs_the_traceback(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    client.put("/admin/chaos", json={"strict_currency": True})
+    with caplog.at_level("ERROR"):
+        client.post("/charge", json=CHARGE)
+
+    tracebacks = [r for r in caplog.records if r.exc_info]
+    assert tracebacks
+    assert isinstance(tracebacks[0].exc_info[1], AttributeError)  # type: ignore[index]
+
+
+def test_reset_restores_healthy_state(client: TestClient) -> None:
+    client.put("/admin/chaos", json={"strict_currency": True, "provider_latency_ms": 500})
+    client.put("/admin/release", json={"version": "1.4.0"})
+
+    body = client.post("/admin/reset").json()
+
+    assert body["version"] == release.base_version
+    assert client.get("/admin/chaos").json()["strict_currency"] is False
+
+
+def test_release_updates_build_info_metric(client: TestClient) -> None:
+    client.put("/admin/release", json={"version": "9.9.9"})
+    metrics = client.get("/metrics").text
+    assert 'build_info{version="9.9.9"} 1.0' in metrics
+
+
+def test_request_id_is_returned(client: TestClient) -> None:
+    response = client.post("/charge", json=CHARGE, headers={"X-Request-ID": "req-1"})
+    assert response.headers["X-Request-ID"] == "req-1"
+
+
+def test_admin_calls_never_appear_in_logs_or_metrics(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Answer isolation: agents read logs and metrics, so fault injection must leave no trace there.
+    with caplog.at_level("INFO"):
+        client.put("/admin/chaos", json={"strict_currency": True})
+        client.get("/admin/chaos")
+        client.post("/admin/reset")
+
+    assert not [r for r in caplog.records if "/admin" in str(getattr(r, "path", ""))]
+    assert "/admin" not in client.get("/metrics").text

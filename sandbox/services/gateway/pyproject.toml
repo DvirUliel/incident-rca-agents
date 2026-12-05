@@ -1,0 +1,16 @@
+[project]
+name = "gateway-service"
+version = "0.1.0"
+description = "Sandbox API gateway (routes client requests to orders)"
+requires-python = ">=3.12"
+dependencies = [
+    "sandbox-common",
+    "uvicorn>=0.38",
+]
+
+[tool.uv.sources]
+sandbox-common = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

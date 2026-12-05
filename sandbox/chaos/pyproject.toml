@@ -1,0 +1,13 @@
+[project]
+name = "sandbox-chaos"
+version = "0.1.0"
+description = "CLI to inject and reset faults in the sandbox"
+requires-python = ">=3.12"
+dependencies = ["httpx>=0.28"]
+
+[project.scripts]
+chaos = "sandbox_chaos.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

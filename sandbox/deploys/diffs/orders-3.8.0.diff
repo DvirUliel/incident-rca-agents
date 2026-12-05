@@ -1,0 +1,19 @@
+--- a/orders_service/main.py
++++ b/orders_service/main.py
+@@ -78,6 +78,7 @@ async def create_order(order: OrderIn, request: Request) -> Order:
+     pool: asyncpg.Pool = request.app.state.pool
+ 
+     async with acquire(pool, settings.pool_acquire_timeout_s) as conn:
++        await customer_history(conn, order.customer_id)
+         order_id: int = await conn.fetchval(
+             "INSERT INTO orders (customer_id, amount, currency, status) "
+             "VALUES ($1, $2, $3, 'pending') RETURNING id",
+@@ -150,0 +151,9 @@
++async def customer_history(conn: asyncpg.Connection, customer_id: str) -> int:
++    """Count the customer's recent orders (a basic fraud check before creating a new one)."""
++    count: int = await conn.fetchval(
++        "SELECT count(*) FROM orders "
++        "WHERE customer_id = $1 AND created_at > now() - interval '30 days'",
++        customer_id,
++    )
++    return count

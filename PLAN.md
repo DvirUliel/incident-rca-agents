@@ -131,7 +131,7 @@ alert ─► Planner ──Send()──► [LogsAgent, MetricsAgent, DeployAgent
 
 ## Progress
 - [x] Phase 0: Setup (repo: github.com/DvirUliel/incident-rca-agents, private)
-- [ ] Phase 1: Sandbox
+- [x] Phase 1: Sandbox (3 scenarios verified live; see docs/learning/phase-1.md)
 - [ ] Phase 2: Agent MVP
 - [ ] Phase 3: Judge + evals
 - [ ] Phase 4: API

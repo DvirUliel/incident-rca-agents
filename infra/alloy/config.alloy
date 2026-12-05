@@ -1,0 +1,50 @@
+// Collect stdout logs from the sandbox containers and ship them to Loki.
+
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project=incident-rca"]
+  }
+}
+
+// Rules only (targets = []): loki.source.docker applies them to each container's labels.
+discovery.relabel "sandbox" {
+  targets = []
+
+  // Only the systems an on-call engineer would look at: no loadgen, no observability stack.
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "gateway|orders|payments|postgres"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "sandbox" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.containers.targets
+  relabel_rules = discovery.relabel.sandbox.rules
+  forward_to    = [loki.process.json.receiver]
+}
+
+// Our services log JSON. Promote `level` to a Loki label so queries like
+// {service="orders", level="error"} are fast. Everything else stays in the line.
+loki.process "json" {
+  stage.json {
+    expressions = { level = "level" }
+  }
+  stage.labels {
+    values = { level = "" }
+  }
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

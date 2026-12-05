@@ -1,0 +1,8 @@
+--- a/gateway_service/config.py
++++ b/gateway_service/config.py
+@@ -4,4 +4,5 @@
+ class GatewaySettings(ServiceSettings):
+     orders_url: str = "http://localhost:8082"
+-    orders_timeout_s: float = 3.0
++    # Must stay above orders' own timeout to payments (2s), see OrdersSettings.payments_timeout_s.
++    orders_timeout_s: float = 5.0

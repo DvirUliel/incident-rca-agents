@@ -1,0 +1,18 @@
+--- a/payments_service/main.py
++++ b/payments_service/main.py
+@@ -41,12 +41,14 @@ async def charge(request: ChargeRequest) -> ChargeResponse:
+     currency = resolve_currency(request)
+-    await call_provider()
++    provider_s = await call_provider()
+ 
+     charge_id = f"ch_{uuid4().hex[:12]}"
+     logger.info(
+         "charge authorized",
+         extra={
+             "charge_id": charge_id,
+             "order_id": request.order_id,
+             "amount": request.amount,
+             "currency": currency,
++            "provider_ms": round(provider_s * 1000),
+         },
+     )

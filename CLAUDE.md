@@ -15,6 +15,7 @@ I'm building this to learn, and this project will be on my CV. Shipping code I d
 - **Every new library gets logged** in `docs/learning/libraries.md` before it's added: what it is, what problem it solves here, alternatives and why we didn't pick them, the core concepts/APIs we use, and a link to its official docs.
 - **Teach the concepts.** When using something non-trivial (LangGraph Send/reducers/checkpointers, SSE, PromQL/LogQL, async patterns, Pydantic structured output, etc.), explain the concept in plain words with a tiny example from our code. Add it to the phase's notes.
 - **End every phase with interview prep** in `docs/learning/phase-N.md`: a summary of what was built, a walkthrough of the code to read in order (file paths), key concepts, and 5–10 interview questions with short model answers ("Why LangGraph and not plain SDK calls?", "What happens if a worker hangs?").
+- **Walk me through it before any quiz.** After building a phase, explain it step by step in chat: folder structure, what each component is for, how components depend on each other, the request/data flow, and how the key parts are implemented (with short code excerpts). Go at a teaching pace, not a status-report pace. Only ask questions after I've confirmed I understand the walkthrough.
 - **Check my understanding.** At the end of each phase, ask me 2–3 questions about what we built. If my answer is wrong or vague, explain again before moving on.
 - **Let me write some of it.** For small, important pieces (a node, a tool, a reducer), offer to let me write it first with hints, then review my version.
 - **Prefer clarity over cleverness.** If there's a simpler way that I can explain more easily and that's good enough, choose it and note the more advanced option in the decision log.
@@ -32,13 +33,16 @@ Python 3.12, uv, LangGraph, langchain-anthropic, FastAPI, Pydantic v2, Postgres,
 - `docs/learning/`: decision log, library notes, per-phase notes and interview prep
 
 ## Commands
-<!-- Fill in as they are created -->
-- Start stack: `docker compose up -d`
-- Tests: `uv run pytest`
+- Install everything (all workspace packages): `uv sync --all-packages`
+- Start stack: `docker compose up -d --build --wait`
+- Chaos: `uv run chaos list | inject <scenario> | status | reset` (always `reset` after)
+- Tests: `uv run pytest` (integration tests need `docker compose up -d postgres`; fast only: `-m "not integration"`)
 - Lint/format: `uv run ruff check . && uv run ruff format .`
-- Types: `uv run mypy investigator`
-- Run investigation (CLI): `uv run python -m investigator "<alert>"`
-- Evals: `uv run python -m evals.runner`
+- Types: `uv run mypy investigator sandbox tests`
+- UIs: Grafana http://localhost:3000, Prometheus :9090, Loki :3100, Alloy :12345
+- Sandbox ports: gateway 8081, orders 8082, payments 8083, Postgres 55432
+- Run investigation (CLI, Phase 2): `uv run python -m investigator "<alert>"`
+- Evals (Phase 3): `uv run python -m evals.runner`
 
 ## Workflow rules
 - Work one phase at a time, in the order in `PLAN.md`. Don't start the next phase until I confirm the current one works.
@@ -48,6 +52,8 @@ Python 3.12, uv, LangGraph, langchain-anthropic, FastAPI, Pydantic v2, Postgres,
 - Never commit or push unless I ask.
 
 ## Code rules
+- **Quality bar: production-style code** that would pass review at a good company. Typed settings per component, typed API contracts (Pydantic request/response models, never `dict[str, Any]` at boundaries), schema changes through migrations, and tests for every component (unit tests with fakes, plus integration tests against real dependencies where it matters).
+- Comments explain *why* (intent, trade-offs, non-obvious behaviour), never *what* the code already says.
 - Type hints everywhere. Pydantic models for all agent inputs and outputs, tool results and API schemas. No raw dicts passed between layers.
 - Async I/O in the API and tools (`httpx.AsyncClient`, async Postgres).
 - Config only through `investigator/config.py` (pydantic-settings, reading from `.env`). No hardcoded URLs, model names or keys.

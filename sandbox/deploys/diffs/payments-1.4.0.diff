@@ -1,0 +1,7 @@
+--- a/payments_service/main.py
++++ b/payments_service/main.py
+@@ -58,4 +58,5 @@ async def charge(request: ChargeRequest) -> ChargeResponse:
+ def resolve_currency(request: ChargeRequest) -> str:
+-    return (request.currency or "USD").upper()
++    # Provider API v2 requires an explicit ISO currency code on every charge.
++    return request.currency.upper()

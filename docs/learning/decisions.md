@@ -63,3 +63,70 @@ Each entry: context, options, decision, why, trade-offs. Newest at the bottom.
 - **Why:** Each service has its own job and its own ways of failing (gateway: timeouts/routing; orders: owns the DB; payments: slow external provider). Deploy diffs touch real service-specific code, so the Deploy agent has real evidence to reason about. Independent images mean each service can be "deployed" (rebuilt/restarted) on its own, as in real microservices.
 - **Trade-offs:** About half a day more work, plus three Dockerfiles to maintain. The shared `common` package couples the services a little; real companies handle this the same way with an internal library, so it's an accepted trade-off.
 - **Lesson:** Speed shortcuts are fine only when they don't weaken what the project is meant to show.
+
+## D12. uv workspace: one lockfile, one package per service
+- **Decision:** The root `pyproject.toml` declares a uv workspace. `sandbox-common`, each service, `loadgen` and `chaos` are separate packages with their own dependencies; one `uv.lock` pins everything.
+- **Why:** Each service declares only what it needs (only `orders` has asyncpg), and each Docker image installs only its own package (`uv sync --package orders-service`). One lockfile means every service uses the same version of shared libraries, so there's no "works in orders, breaks in payments" drift.
+- **Trade-offs:** Each Dockerfile has to copy every member's `pyproject.toml` (uv needs them to read the workspace). Big monorepos often use per-service lockfiles instead, which allows independent upgrades.
+
+## D13. Logs go to stdout; Alloy ships them to Loki
+- **Decision:** Services print JSON lines to stdout. Grafana Alloy reads container logs through the Docker socket and pushes them to Loki, adding the labels `service` (from the compose service name) and `level` (parsed from the JSON).
+- **Why:** 12-factor logging: the app doesn't know or care where logs go. If Loki is down, the app keeps working. This is how Kubernetes and most production setups work.
+- **Trade-offs:** One more container. A startup race (containers created at the same moment as Alloy weren't discovered on first boot) is solved by starting Alloy after the sandbox services are healthy.
+- **Concept, label cardinality:** Only low-variety fields (`service`, `level`) become Loki labels. `request_id` stays in the log line, because a label with millions of values would break Loki's index. Same rule for Prometheus: `route` uses the template `/orders/{order_id}`, never the real ID.
+
+## D14. Request ID propagation for cross-service correlation
+- **Decision:** The gateway creates an `X-Request-ID` (or reuses the client's). `call_downstream` forwards it, and a `ContextVar` makes the formatter add it to every log line written during that request.
+- **Why:** Without traces (D4), this is how the agents connect "gateway 502" → "orders payment failed" → "payments AttributeError" for the same request.
+- **Concept, ContextVar:** Like a global variable, but each async task (each request) sees its own value. Setting it in middleware makes it visible to all code that runs for that request, with no need to pass it through every function.
+
+## D15. Faults through real mechanisms, not fake errors
+- **Decision:** Chaos flags change *behaviour*, and the failure comes from real code paths: a real `AttributeError` from the 1.4.0 logic, real `pg_sleep` holding real pool connections until real acquire timeouts, real provider latency causing real httpx timeouts.
+- **Why:** The evidence (tracebacks, pool metrics, timeout logs, cascading 5xx) is the same kind an on-call engineer sees. Agents can't succeed by pattern-matching on a fake "ERROR: injected fault" line. The DB scenario even makes the loudest symptom (gateway 504) differ from the root cause (slow query in orders), which tests real reasoning.
+- **Trade-offs:** Behaviour is simulated through flags, not real code rollouts. The Deploy agent sees a realistic diff, but the code running is the flag-guarded path.
+
+## D16. Answer isolation: injection leaves no trace in telemetry
+- **Decision:** `/admin/*` (chaos control) is skipped by the request middleware and metrics, and uvicorn's access log is disabled.
+- **Why:** If an agent could read "PUT /admin/chaos strict_currency=true" in Loki, evals would measure cheating, not investigation.
+- **Lesson (a real bug we caught):** The first version disabled uvicorn's access log with a CLI flag, but our logging setup then turned propagation back on, so `/admin` calls appeared in logs. It was caught by checking the live stack, then fixed and covered by a test. Unit tests alone didn't catch it; checking the running system did.
+
+## D17. Open-loop load generator
+- **Decision:** Requests start on a schedule (Poisson arrivals at ~5 rps) whether or not earlier ones finished.
+- **Why:** Real users don't wait for each other. A closed loop (send → wait → send) slows down automatically when the system slows down, which would *hide* pool exhaustion and timeouts.
+
+## D18. Database-per-service
+- **Decision:** `orders` has its own Postgres database and user, created by an init script. The investigator's own data (Phase 4) lives in the separate `rca` database.
+- **Why:** A standard microservice rule: one service owns its data, and others go through its API. It also keeps the system under investigation separate from the tool investigating it.
+- **Trade-offs:** One Postgres *server* is shared to save resources, so a server-level outage hits both. In production each would typically have its own instance.
+
+---
+## Hardening pass (end of Phase 1)
+
+## D19. Typed settings per service
+- **Decision:** `sandbox_common.config.ServiceSettings` (version, log level) is subclassed by each service: `GatewaySettings`, `OrdersSettings`, `PaymentsSettings`. They replace scattered `os.environ.get(...)` calls. `create_app(service, settings)` takes the settings object.
+- **Why:** Same reasons as D9: one place to see every knob, validated types, defaults for local runs. Timeouts and pool sizes became config, so tests can shrink them (e.g. pool size 1, 0.2s timeout) to trigger pool exhaustion in milliseconds.
+- **Trade-offs:** Settings are created at import time (module-level `settings = ...`), so tests change them with `monkeypatch.setattr` before the app starts. A dependency-injection approach (`Depends(get_settings)`) is more flexible but adds ceremony to every handler.
+
+## D20. Schema migrations instead of "create if missing"
+- **Decision:** `orders_service/migrations/NNN_name.sql` files are applied once, in order, and recorded in a `schema_migrations` table. A Postgres advisory lock makes sure only one replica migrates at a time.
+- **Why:** Schemas change over time. Versioned migrations make every change explicit, reviewable and repeatable on any database. `CREATE TABLE IF NOT EXISTS` at startup can't add a column later.
+- **Alternatives:** Alembic (the standard Python tool, with auto-generation and downgrades) is overkill for one table with no ORM. Our runner is about 30 lines, and the concepts are the same, which is what matters in an interview.
+- **Concept, advisory lock:** A lock on an arbitrary number, not on a table. `pg_advisory_xact_lock(id)` blocks other sessions asking for the same id until our transaction ends. If 3 orders replicas start at once, they migrate one after another, never at the same time.
+
+## D21. Typed API contracts at every boundary
+- **Decision:** Every endpoint has Pydantic request and response models (`CheckoutRequest`, `OrderIn`/`Order`, `ChargeRequest`/`ChargeResponse`). The gateway validates at the edge, so bad input gets a 422 and never reaches internal services. Services keep their *own* copy of the models they need from another service instead of importing its code.
+- **Why:** The contract is explicit, validated and documented (FastAPI generates OpenAPI from it). Not sharing code between services keeps them independently deployable; in larger companies a generated client or a shared schema plays this role.
+- **Side effect, a more realistic planted bug:** With a typed request, the 1.4.0 bug became `request.currency.upper()` on an `Optional[str]` → `AttributeError: 'NoneType' object has no attribute 'upper'`. Strict mypy flags exactly this line (the `# type: ignore` is part of the plant), which is a real argument for strict typing.
+- **Gateway proxying:** The gateway returns the upstream body as raw bytes (`_proxy`) and never parses it, so a non-JSON error from orders is passed through instead of crashing the gateway too.
+
+## D22. Chaos endpoints are deliberately unauthenticated
+- **Decision:** `/admin/*` has no auth.
+- **Why:** The sandbox only runs on localhost. Auth would add code without teaching anything about the investigator.
+- **What production would do:** Put a control plane like this on an internal-only network or port, behind auth (mTLS or a token), and audit-log every call to a separate log stream that the agents can't read.
+
+## D23. Testing strategy: fakes for HTTP, real Postgres for the database
+- **Decision:**
+  - Service-to-service HTTP calls are faked with `httpx.MockTransport` (in-process; no network).
+  - `orders` is tested against a real, throwaway `orders_test` database (marked `integration`, skipped if Postgres isn't running).
+- **Why:** HTTP fakes are cheap and precise; they let us simulate timeouts and connection errors on demand. But orders' important behaviour lives in Postgres (migrations, the pool, pool exhaustion). A fake asyncpg would only test the fake. Industry practice is the same: mock what's outside your boundary, use the real thing for your own database (often with Testcontainers).
+- **Trade-offs:** Integration tests need Docker running and are slower (~4s total). `pytest -m "not integration"` runs only the fast ones.
