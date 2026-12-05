@@ -1,0 +1,75 @@
+# CLAUDE.md
+
+## Project
+Incident Root-Cause Investigator: a LangGraph multi-agent system that investigates alerts in a sandbox microservice system. A Planner sends work to parallel Workers (Logs, Metrics, Deploy), a Judge verifies their evidence, and a Reporter writes the RCA. Accuracy is scored against injected faults with known root causes.
+
+This is a portfolio project for AI engineer / backend roles. I must be able to explain every design decision in an interview.
+
+**`PLAN.md` is the source of truth** for architecture, scope and phases. Read it before starting any phase.
+
+## Learning is a main goal (top-priority rules)
+I'm building this to learn, and this project will be on my CV. Shipping code I don't understand is a failure, even if it works.
+
+- **Explain before building.** Before each phase or major component, give a short explanation: what we're building, the concepts involved, and the approach. Then build.
+- **Every decision gets logged** in `docs/learning/decisions.md` (ADR style): context, options considered, what we chose, why, trade-offs. Add the entry in the same step as the code, not later.
+- **Every new library gets logged** in `docs/learning/libraries.md` before it's added: what it is, what problem it solves here, alternatives and why we didn't pick them, the core concepts/APIs we use, and a link to its official docs.
+- **Teach the concepts.** When using something non-trivial (LangGraph Send/reducers/checkpointers, SSE, PromQL/LogQL, async patterns, Pydantic structured output, etc.), explain the concept in plain words with a tiny example from our code. Add it to the phase's notes.
+- **End every phase with interview prep** in `docs/learning/phase-N.md`: a summary of what was built, a walkthrough of the code to read in order (file paths), key concepts, and 5–10 interview questions with short model answers ("Why LangGraph and not plain SDK calls?", "What happens if a worker hangs?").
+- **Check my understanding.** At the end of each phase, ask me 2–3 questions about what we built. If my answer is wrong or vague, explain again before moving on.
+- **Let me write some of it.** For small, important pieces (a node, a tool, a reducer), offer to let me write it first with hints, then review my version.
+- **Prefer clarity over cleverness.** If there's a simpler way that I can explain more easily and that's good enough, choose it and note the more advanced option in the decision log.
+- **Admit trade-offs and weak spots.** Be honest about what the design doesn't handle well. Interviewers will ask about limitations.
+
+## Stack
+Python 3.12, uv, LangGraph, langchain-anthropic, FastAPI, Pydantic v2, Postgres, Prometheus, Loki, Docker Compose, pytest, React + Vite + Tailwind (ui/).
+
+## Layout
+- `sandbox/`: the target system (services, chaos flags, loadgen, deploy log)
+- `investigator/`: agent graph, tools, API
+- `evals/`: scenarios + runner
+- `ui/`: web UI
+- `infra/`: Prometheus / Loki / Grafana config
+- `docs/learning/`: decision log, library notes, per-phase notes and interview prep
+
+## Commands
+<!-- Fill in as they are created -->
+- Start stack: `docker compose up -d`
+- Tests: `uv run pytest`
+- Lint/format: `uv run ruff check . && uv run ruff format .`
+- Types: `uv run mypy investigator`
+- Run investigation (CLI): `uv run python -m investigator "<alert>"`
+- Evals: `uv run python -m evals.runner`
+
+## Workflow rules
+- Work one phase at a time, in the order in `PLAN.md`. Don't start the next phase until I confirm the current one works.
+- Don't add features, dependencies or services outside the plan without asking. Suggest them first.
+- When a phase is done, tick it off in `PLAN.md`, write `docs/learning/phase-N.md`, and give me a short summary: what was built and how to run it.
+- Run tests and lint before saying something is done. If something fails or was skipped, say so.
+- Never commit or push unless I ask.
+
+## Code rules
+- Type hints everywhere. Pydantic models for all agent inputs and outputs, tool results and API schemas. No raw dicts passed between layers.
+- Async I/O in the API and tools (`httpx.AsyncClient`, async Postgres).
+- Config only through `investigator/config.py` (pydantic-settings, reading from `.env`). No hardcoded URLs, model names or keys.
+- Keep functions small and names clear. Comments only where the *why* isn't obvious. No banner comments, no emoji, no docstrings that just repeat the function name.
+- Don't over-engineer: no abstract base classes or plugin systems unless there are at least two real implementations.
+- Use the `logging` module with structured logs, not `print` (except CLI output).
+
+## Agent rules
+- Model names come from config: Sonnet for Planner/Judge/Reporter, Haiku for Workers.
+- Every worker has a max tool-call limit, a timeout and retries with backoff. If a worker fails it returns `status=failed`. One failed worker must not crash the investigation.
+- Every `Finding` must cite evidence as `{tool, query, snippet}`. The Judge's deterministic check re-runs the query. Never weaken or skip this check to make evals pass.
+- The Judge feedback loop must have a hard cap (default 2 iterations).
+- Prompts live in their own files/constants in `investigator/graph/prompts/`, not inline in node logic.
+- Tools return truncated, compact results (limit lines/series) to keep token cost down.
+- Sandbox ground truth (scenario answers, chaos flags) must never be reachable from agent tools. The agents may only see what a real on-call engineer would see.
+
+## Testing rules
+- Unit tests never call the real Claude API. Use a fake/stub chat model.
+- Test the graph routing (fan-out, Judge loop cap, partial failure) with stubbed nodes.
+- Test tools against recorded Loki/Prometheus responses (fixtures), not live services.
+- Real-LLM runs happen only in `evals/` and are run by hand.
+
+## Security
+- Never commit `.env`, API keys or eval results containing keys. Keep `.env.example` updated.
+- `ANTHROPIC_API_KEY` comes only from the environment.
