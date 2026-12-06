@@ -83,7 +83,7 @@ Add an entry **before** a library is added to the project.
 
 ### httpx
 - **What it is:** An HTTP client with both sync and async APIs.
-- **Why we use it here:** Service-to-service calls (gateway → orders → payments), the load generator, the chaos CLI, and in Phase 2 the agent tools that query Loki/Prometheus.
+- **Why we use it here:** Service-to-service calls (gateway → orders → payments), the load generator, the chaos CLI, and the agent tools that query Loki/Prometheus (added to the investigator package in Phase 2). Tests use `httpx.MockTransport` to answer requests in-process with recorded responses.
 - **Alternatives and why not:** requests (sync only), aiohttp (async only, clunkier API).
 - **Core concepts / APIs we use:** a shared `httpx.AsyncClient` per service (reuses connections instead of opening a new one per request), per-call `timeout=`, catching `httpx.TimeoutException` to turn it into a 504.
 - **Docs:** https://www.python-httpx.org/
@@ -131,3 +131,30 @@ Add an entry **before** a library is added to the project.
 - **What it is:** A dashboard UI over Prometheus and Loki.
 - **Why we use it here:** For **you**, to see what the agents will see and confirm the scenarios produce real signals. Agents don't use it.
 - **Docs:** https://grafana.com/docs/grafana/latest/
+
+---
+
+## Agents (Phase 2)
+
+### LangGraph (`langgraph` 1.2)
+- **What it is:** A library for running LLM workflows as a graph: shared **state**, **nodes** (functions that return state updates) and **edges** (what runs next). It also handles parallel branches, loops, streaming events and checkpointing (saving state so a run can resume).
+- **Why we use it here:** Our investigation is a graph: Planner → 3 workers *in parallel* → Reporter, and in Phase 3 a Judge that can loop back. LangGraph gives us parallel fan-out (`Send`), safe merging of parallel results (reducers), a loop with a hard cap, event streaming for the UI, and a Postgres checkpointer, without us writing that plumbing.
+- **Alternatives and why not:** Plain `asyncio.gather` over SDK calls (fine for one fan-out, but loops, resumable state and streaming become hand-written plumbing); CrewAI / AutoGen (higher-level "agent teams" that hide control flow; we want explicit, testable routing); Anthropic Managed Agents (hosted loop; great for production agents, but here the point is to show we can design and test the orchestration ourselves).
+- **Core concepts / APIs we use:**
+  - `StateGraph(InvestigationState)`, `add_node`, `add_edge`, `START`/`END`, `compile()`
+  - `Send("worker", payload)`: start one node run per payload, all in parallel (fan-out)
+  - `Annotated[list[Finding], operator.add]`: a **reducer**, so parallel workers' results are appended, not overwritten
+  - `add_node(..., input_schema=WorkerInput)`: a node that receives its own small input instead of the whole state
+  - `get_stream_writer()` + `astream(stream_mode=["updates", "custom"])`: live events (tool calls, node finished) for the CLI now and SSE later
+- **Docs:** https://docs.langchain.com/oss/python/langgraph/overview
+
+### langchain-anthropic (`langchain-anthropic` 1.9, brings `langchain-core`)
+- **What it is:** LangChain's Claude chat model (`ChatAnthropic`) on top of the official `anthropic` SDK, using LangChain's standard message types (`SystemMessage`, `HumanMessage`, `AIMessage`, `ToolMessage`).
+- **Why we use it here:** LangGraph nodes and LangChain chat models share one message format, and `ChatAnthropic` gives us tool calling (`bind_tools`), structured output, token usage (`usage_metadata`) and retries. The standard `BaseChatModel` interface also means tests can swap in a scripted fake model.
+- **Alternatives and why not:** The raw `anthropic` SDK (fully fine and more direct; we'd write message conversion, tool-call parsing and the fake model interface ourselves). Using it would be a reasonable choice; we pick the LangChain model because it's what LangGraph is built around.
+- **Core concepts / APIs we use:**
+  - `ChatAnthropic(model=..., effort=..., max_retries=...)`: `effort` sets `output_config.effort` (how much the model thinks)
+  - `bind_tools([...])`: tells the model which tools exist; tool calls come back on `AIMessage.tool_calls`
+  - `with_structured_output(Model, method="json_schema", include_raw=True)`: Claude's native structured outputs, returns a validated Pydantic object plus the raw message (for token usage). **Not** the default `function_calling` method: it forces a tool call, which Sonnet 5.5 rejects with a 400.
+  - `AIMessage.usage_metadata`: input/output tokens, used to print the cost of each run
+- **Docs:** https://docs.langchain.com/oss/python/integrations/chat/anthropic

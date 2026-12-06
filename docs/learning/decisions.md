@@ -130,3 +130,45 @@ Each entry: context, options, decision, why, trade-offs. Newest at the bottom.
   - `orders` is tested against a real, throwaway `orders_test` database (marked `integration`, skipped if Postgres isn't running).
 - **Why:** HTTP fakes are cheap and precise; they let us simulate timeouts and connection errors on demand. But orders' important behaviour lives in Postgres (migrations, the pool, pool exhaustion). A fake asyncpg would only test the fake. Industry practice is the same: mock what's outside your boundary, use the real thing for your own database (often with Testcontainers).
 - **Trade-offs:** Integration tests need Docker running and are slower (~4s total). `pytest -m "not integration"` runs only the fast ones.
+
+---
+## Phase 2: Agent MVP
+
+## D24. Agent tool design
+- **Decision:** Each tool is a plain function in `investigator/tools/` that returns a Pydantic model. The HTTP tools (`loki_query`, `prom_query_range`, `list_metrics`) are `async` and take an `httpx.AsyncClient` and a base URL. The file tools (`list_deploys`, `get_deploy_diff`, `get_topology`) take paths. The graph layer (next step) wraps them for the LLM and fills in the client, URLs and paths from config.
+- **Why plain functions:** They're testable without any LLM or LangGraph: pass a `MockTransport` client or a temp file and check the result. Framework code stays in one thin layer.
+- **Time windows are relative (`minutes`, `since_hours`), anchored to an injectable `now`:** LLMs are bad at timestamp arithmetic and don't reliably know the current time. The graph will pin `now` to the investigation's start, so a query re-run later (by the Judge in Phase 3) covers the same window.
+- **Compact results by design:** Loki lines are capped at 800 chars, and tracebacks keep their *last* 5 meaningful lines, because the exception is at the end (the recorded traceback was 3.3KB, mostly framework frames). Prometheus returns at most 10 series and about 20 points each, with min/max/last per series, sorted by peak so truncation drops the quiet ones. `list_metrics` hides runtime internals and collapses a histogram's `_bucket/_count/_sum` into one entry.
+- **`ToolError` vs. everything else:** A bad LogQL/PromQL query or an unknown deploy id raises `ToolError`; its message goes back to the model so it can fix its call. Outages (5xx, timeouts) raise normal exceptions and are handled by the worker's retries and failure logic instead. The model can't fix an outage by rewriting a query.
+- **No ground truth reachable:** Tools only see Loki, Prometheus, the deploy log and the topology, the same things an on-call engineer sees. `diff_file` (an internal detail of the log) isn't exposed; the agent gets a diff by deploy id.
+- **Topology as JSON, not YAML:** The plan said `topology.yaml`, but JSON needs no extra dependency and Pydantic parses it directly (`model_validate_json`).
+- **Trade-offs:** `loki_query` only supports log queries, not LogQL metric queries like `count_over_time`; the Metrics agent covers counts. Relative windows assume the investigation runs close to the incident; replaying an old incident would need an explicit end time.
+- **Testing:** Fixtures were recorded from the live sandbox during `bad-deploy-payments` (real Loki/Prometheus JSON and real error bodies), so tests check the shapes the APIs really return.
+
+## D25. Graph shape: Planner → 3 parallel workers → Reporter
+- **Decision:** `StateGraph` with three nodes. The Planner returns a `PlannerOutput` with **one field per worker** (`logs_task`, `metrics_task`, `deploy_task`), and a conditional edge turns it into three `Send("worker", ...)` calls that run in parallel. Workers return one-item lists that the `findings` and `usage` reducers (`operator.add`) append. The Reporter runs after all workers finish.
+- **Why one field per worker, not `tasks: list[Task]`:** The schema itself guarantees each worker gets exactly one task, with no validation code. In Phase 3 the Judge sends follow-ups to only *some* workers, so the state already stores a `list[Task]` and the dispatch code won't change.
+- **Why `Send` and not three fixed edges:** Fixed edges always run all three. `Send` runs one worker per task, so the Judge loop can re-run just the worker that needs more evidence.
+- **Dependencies are injected (`Deps`):** Models, the toolbox factory and the topology are passed into `build_graph`. Tests pass a scripted fake model and fake tools, and the real CLI passes `ChatAnthropic` and the real tools.
+- **No evidence, no Reporter call:** If every worker failed, the Reporter returns an `unknown` report without calling the model. Paying a model to guess from nothing would only produce a confident-sounding hallucination.
+
+## D26. A hand-written worker loop instead of a prebuilt ReAct agent
+- **Decision:** `WorkerRun` is our own ~80-line loop: call the model with tools bound, run the tool calls, append results, repeat, until the model calls `submit_finding`.
+- **Why:** The project's guarantees live in this loop, so they should be explicit and tested:
+  - a **tool-call budget** (after it, only `submit_finding` is bound, and extra parallel calls get a "not run" answer, since every tool call must get a result);
+  - a **timeout** (`asyncio.timeout`) around the whole worker;
+  - **retries with exponential backoff** for transient backend errors (`httpx.HTTPError`), but not for `ToolError`;
+  - **fixable mistakes go back to the model** (bad query, invalid args, invalid submission), so it can correct itself;
+  - **any other failure becomes `Finding(status="failed")`**, never an exception that would stop the graph.
+- **Alternatives:** LangChain's `create_agent` / LangGraph's prebuilt ReAct agent would be less code, but the budget, failure and submission rules would be hidden in framework options. Worth mentioning in an interview as the faster path.
+- **Structured result through a tool:** The worker finishes by *calling* `submit_finding` (its args are the `FindingSubmission` schema), which fits naturally into a tool loop. We don't force that call (`tool_choice`): Claude's newest models reject forced tool use, so the prompt asks for it and the loop nudges.
+
+## D27. Structured output: `method="json_schema"`, and effort per role
+- **Decision:** Planner and Reporter use `with_structured_output(Model, method="json_schema", include_raw=True)`.
+- **Why:** `json_schema` uses Claude's native structured outputs (the response is constrained to the schema). LangChain's default, `function_calling`, forces a tool call, which Sonnet 5.5 rejects with a 400. `include_raw=True` keeps the raw message so we can count tokens.
+- **Effort:** Claude's newest models always think before answering; `effort` controls how much. Planner and Reporter run at `medium`, workers at `low`: workers make many small tool decisions, and the reasoning that matters happens in planning and reporting. All three are in config, to tune with evals in Phase 3.
+- **Cost tracking:** Every LLM call records its tokens (`LLMCall`) in the state, and the CLI prints the run's cost from a price table. Measured cost beats an estimate.
+
+## D28. Live progress through LangGraph's custom stream
+- **Decision:** Workers emit a `ToolCallEvent` for every tool call through `get_stream_writer()`. The CLI uses `astream(stream_mode=["custom", "updates", "values"])` to print tool calls, each node's result as it finishes, and the final state.
+- **Why:** An investigation takes about a minute. Showing what each agent is doing makes it debuggable now and is exactly the event stream the UI needs in Phase 4 (served over SSE).

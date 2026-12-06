@@ -5,6 +5,9 @@ description = "Multi-agent incident root-cause investigator built with LangGraph
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "httpx>=0.29.0",
+    "langchain-anthropic>=1.9.0",
+    "langgraph>=1.2.25",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
 ]

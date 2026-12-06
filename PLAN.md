@@ -54,7 +54,7 @@ Scope decisions: Claude models, small web UI, logs + metrics only (traces later)
 
 ## 3. Sandbox ("the patient")
 
-- **Topology:** `gateway → orders → payments`, `orders → Postgres`. Static `topology.yaml` that the agents can read.
+- **Topology:** `gateway → orders → payments`, `orders → Postgres`. Static `sandbox/topology.json` that the agents can read (JSON so no YAML dependency, D24).
 - **Metrics** (`prometheus_client`): request count/latency histograms by route + status, DB pool in-use, downstream call latency, plus built-in `process_resident_memory_bytes`.
 - **Logs:** structured JSON pushed to Loki with labels `service`, `level`. Include `trace_id`-style request IDs so agents can correlate across services.
 - **Load generator:** steady traffic with some randomness.
@@ -132,7 +132,7 @@ alert ─► Planner ──Send()──► [LogsAgent, MetricsAgent, DeployAgent
 ## Progress
 - [x] Phase 0: Setup (repo: github.com/DvirUliel/incident-rca-agents, private)
 - [x] Phase 1: Sandbox (3 scenarios verified live; see docs/learning/phase-1.md)
-- [ ] Phase 2: Agent MVP
+- [x] Phase 2: Agent MVP (3/3 scenarios correct live; see docs/learning/phase-2.md)
 - [ ] Phase 3: Judge + evals
 - [ ] Phase 4: API
 - [ ] Phase 5: UI

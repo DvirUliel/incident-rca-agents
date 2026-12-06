@@ -1,7 +1,11 @@
 from functools import lru_cache
+from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 
 class Settings(BaseSettings):
@@ -14,14 +18,27 @@ class Settings(BaseSettings):
     judge_model: str = "claude-sonnet-5-5"
     reporter_model: str = "claude-sonnet-5-5"
     worker_model: str = "claude-haiku-5-5"
+    # How much the model thinks before answering. Workers run many short tool turns, so they
+    # think less; the planner and reporter do the reasoning that matters.
+    planner_effort: Effort = "medium"
+    reporter_effort: Effort = "medium"
+    worker_effort: Effort = "low"
+    llm_max_retries: int = Field(default=3, ge=0)
 
     database_url: str = "postgresql://rca:rca@localhost:55432/rca"
     prometheus_url: str = "http://localhost:9090"
     loki_url: str = "http://localhost:3100"
+    # Stands in for a CI/CD system's release history. Relative to the repo root.
+    deploys_log_path: Path = Path("sandbox/deploys/deploys.json")
+    deploy_diffs_dir: Path = Path("sandbox/deploys/diffs")
+    # The architecture an on-call engineer would know: who calls whom.
+    topology_path: Path = Path("sandbox/topology.json")
 
     judge_max_iterations: int = Field(default=2, ge=0, le=5)
     worker_max_tool_calls: int = Field(default=6, ge=1)
     worker_timeout_seconds: float = Field(default=60.0, gt=0)
+    tool_retry_attempts: int = Field(default=3, ge=1)
+    tool_retry_base_delay_s: float = Field(default=0.5, ge=0)
 
     log_level: str = "INFO"
 

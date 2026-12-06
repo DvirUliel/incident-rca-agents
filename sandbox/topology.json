@@ -1,0 +1,22 @@
+{
+  "services": [
+    {
+      "name": "gateway",
+      "description": "Public entry point. Validates checkout requests and forwards them to orders.",
+      "calls": [{"target": "orders", "timeout_s": 5.0}],
+      "datastores": []
+    },
+    {
+      "name": "orders",
+      "description": "Creates orders, runs a customer order-history check, then charges via payments.",
+      "calls": [{"target": "payments", "timeout_s": 2.0}],
+      "datastores": ["postgres (orders database, connection pool of 5)"]
+    },
+    {
+      "name": "payments",
+      "description": "Charges orders through an external payment provider.",
+      "calls": [{"target": "external payment provider", "timeout_s": null}],
+      "datastores": []
+    }
+  ]
+}
