@@ -134,6 +134,17 @@ def test_pool_exhaustion_returns_503(
     assert 503 in statuses  # the others gave up waiting
 
 
+def test_memory_leak_grows_per_order_and_reset_frees_it(client: TestClient) -> None:
+    chaos.update(ChaosUpdate(leak_kb_per_order=4))
+    for _ in range(3):
+        client.post("/orders", json=ORDER)
+    assert sum(map(len, main._history_cache.values())) == 3 * 4 * 1024
+
+    client.post("/admin/reset")
+
+    assert main._history_cache == {}
+
+
 def test_migrations_are_idempotent() -> None:
     asyncio.run(_recreate_test_database())
 

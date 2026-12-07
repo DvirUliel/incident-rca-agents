@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
@@ -7,16 +9,28 @@ from sandbox_common.release import release
 class ChaosState(BaseModel):
     # payments: extra delay from the (simulated) external payment provider
     provider_latency_ms: int = Field(default=0, ge=0)
+    # payments: share of provider calls that fail
+    provider_error_rate: float = Field(default=0, ge=0, le=1)
     # payments: behaviour of the buggy 1.4.0 release (currency becomes required)
     strict_currency: bool = False
+    # payments: a harmless deprecation warning on every charge (a red herring)
+    deprecation_warnings: bool = False
     # orders: the per-order history query becomes slow and holds its DB connection
     slow_query_ms: int = Field(default=0, ge=0)
+    # orders: release 3.9.0 caches every order's history and never evicts (a memory leak)
+    leak_kb_per_order: int = Field(default=0, ge=0)
+    # gateway: a bad config rollout overrides the timeout to orders (0 = use the setting)
+    orders_timeout_ms: int = Field(default=0, ge=0)
 
 
 class ChaosUpdate(BaseModel):
     provider_latency_ms: int | None = Field(default=None, ge=0)
+    provider_error_rate: float | None = Field(default=None, ge=0, le=1)
     strict_currency: bool | None = None
+    deprecation_warnings: bool | None = None
     slow_query_ms: int | None = Field(default=None, ge=0)
+    leak_kb_per_order: int | None = Field(default=None, ge=0)
+    orders_timeout_ms: int | None = Field(default=None, ge=0)
 
 
 class ReleaseUpdate(BaseModel):
@@ -26,13 +40,20 @@ class ReleaseUpdate(BaseModel):
 class Chaos:
     def __init__(self) -> None:
         self.state = ChaosState()
+        self._reset_hooks: list[Callable[[], None]] = []
 
     def update(self, change: ChaosUpdate) -> ChaosState:
         self.state = self.state.model_copy(update=change.model_dump(exclude_none=True))
         return self.state
 
+    def on_reset(self, hook: Callable[[], None]) -> None:
+        """Registers cleanup for side effects a fault leaves behind (like leaked memory)."""
+        self._reset_hooks.append(hook)
+
     def reset(self) -> None:
         self.state = ChaosState()
+        for hook in self._reset_hooks:
+            hook()
 
 
 chaos = Chaos()

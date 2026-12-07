@@ -16,7 +16,7 @@ hypothesis. Don't assume the answer: ask the specialists to check."""
 
 USER = """\
 Alert: {alert}
-Investigation started at: {started_at}
+{timing}
 
 Topology:
 {topology}"""

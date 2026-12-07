@@ -1,0 +1,8 @@
+fault = "payment-provider-errors"
+alert = "High 5xx error rate on gateway POST /checkout"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["payments", "payment provider", "external payment provider"]
+categories = ["dependency_error"]
+mechanism = "the external payment provider rejects about 40% of charges with errors, so payments returns 502 and the checkouts fail"

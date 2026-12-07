@@ -14,6 +14,7 @@ class Deps:
     settings: Settings
     planner_model: BaseChatModel
     worker_model: BaseChatModel
+    judge_model: BaseChatModel
     reporter_model: BaseChatModel
     toolbox: ToolboxFactory
     topology: Topology

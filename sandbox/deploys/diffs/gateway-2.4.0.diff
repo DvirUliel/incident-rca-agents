@@ -1,0 +1,9 @@
+--- a/deploy/gateway.env
++++ b/deploy/gateway.env
+@@ -1,4 +1,5 @@
+ SERVICE_VERSION=2.4.0
+ ORDERS_URL=http://orders:8000
+-ORDERS_TIMEOUT_S=5.0
++# Fail fast instead of holding client connections while orders is slow.
++ORDERS_TIMEOUT_S=0.1
+ LOG_LEVEL=INFO

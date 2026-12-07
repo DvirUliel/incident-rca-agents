@@ -5,6 +5,7 @@ import httpx
 from fastapi import FastAPI, Request, Response
 from pydantic import BaseModel, Field
 from sandbox_common.app import create_app
+from sandbox_common.chaos import chaos
 from sandbox_common.downstream import call_downstream
 
 from gateway_service.config import GatewaySettings
@@ -40,7 +41,7 @@ async def checkout(body: CheckoutRequest, request: Request) -> Response:
         "orders",
         "POST",
         f"{settings.orders_url}/orders",
-        timeout_s=settings.orders_timeout_s,
+        timeout_s=orders_timeout_s(),
         json=body.model_dump(exclude_none=True),
     )
     return _proxy(upstream)
@@ -53,9 +54,15 @@ async def get_order(order_id: int, request: Request) -> Response:
         "orders",
         "GET",
         f"{settings.orders_url}/orders/{order_id}",
-        timeout_s=settings.orders_timeout_s,
+        timeout_s=orders_timeout_s(),
     )
     return _proxy(upstream)
+
+
+def orders_timeout_s() -> float:
+    # A bad config rollout (gateway 2.4.0) can override the configured timeout.
+    override_ms = chaos.state.orders_timeout_ms
+    return override_ms / 1000 if override_ms else settings.orders_timeout_s
 
 
 def _proxy(upstream: httpx.Response) -> Response:

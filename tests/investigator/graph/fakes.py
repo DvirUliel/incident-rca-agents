@@ -44,7 +44,8 @@ def in_order(*replies: AIMessage) -> Script:
 
 class ScriptedChatModel(BaseChatModel):
     script: Script = in_order()
-    structured_outputs: dict[str, BaseModel] = {}  # schema class name -> output
+    # schema class name -> output, or a list of outputs returned one per call
+    structured_outputs: dict[str, BaseModel | list[BaseModel]] = {}
     bound_tools: list[list[str]] = []
 
     @property
@@ -72,7 +73,8 @@ class ScriptedChatModel(BaseChatModel):
             usage_metadata={"input_tokens": 2000, "output_tokens": 500, "total_tokens": 2500},
             response_metadata={"model_name": "claude-sonnet-5-5"},
         )
-        output = self.structured_outputs[schema.__name__]
+        outputs = self.structured_outputs[schema.__name__]
+        output = outputs.pop(0) if isinstance(outputs, list) else outputs
         return RunnableLambda(lambda _: {"raw": raw, "parsed": output, "parsing_error": None})
 
 

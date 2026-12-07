@@ -9,6 +9,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -20,7 +21,8 @@ from pydantic import BaseModel, ValidationError
 from investigator.config import Settings
 from investigator.graph.llm import usage
 from investigator.graph.prompts import workers as prompts
-from investigator.graph.state import Finding, FindingSubmission, LLMCall, Task
+from investigator.graph.render import timing_text
+from investigator.graph.state import Finding, FindingSubmission, LLMCall, Task, ToolRecord
 from investigator.graph.toolbox import AgentTool
 from investigator.tools.errors import ToolError
 
@@ -49,13 +51,17 @@ class ToolCallEvent(BaseModel):
 class WorkerRun:
     task: Task
     alert: str
-    started_at: str
+    fired_at: datetime
+    started_at: datetime
     model: BaseChatModel
     tools: list[AgentTool]
     settings: Settings
+    round: int = 0
     emit: Emit = lambda _: None
     llm_calls: list[LLMCall] = field(default_factory=list)
     tool_calls: int = 0
+    # Successful calls only: they are what evidence may cite.
+    calls: list[ToolRecord] = field(default_factory=list)
 
     async def run(self) -> Finding:
         try:
@@ -76,7 +82,9 @@ class WorkerRun:
             SystemMessage(prompts.system_prompt(self.task.worker)),
             HumanMessage(
                 prompts.USER.format(
-                    alert=self.alert, started_at=self.started_at, objective=self.task.objective
+                    alert=self.alert,
+                    timing=timing_text(self.fired_at, self.started_at),
+                    objective=self.task.objective,
                 )
             ),
         ]
@@ -102,7 +110,9 @@ class WorkerRun:
                     return Finding(
                         worker=self.task.worker,
                         status="ok",
+                        round=self.round,
                         tool_calls=self.tool_calls,
+                        calls=self.calls,
                         **submission.model_dump(),
                     )
                 messages.append(await self._call_tool(call))
@@ -135,11 +145,16 @@ class WorkerRun:
             result = await with_retries(lambda: tool.run(args), self.settings)
         except ToolError as exc:
             return str(exc), False
+        self.calls.append(ToolRecord(tool=tool.name, args=args.model_dump(mode="json")))
         return result.model_dump_json(), True
 
     def _failed(self, error: str) -> Finding:
         return Finding(
-            worker=self.task.worker, status="failed", error=error, tool_calls=self.tool_calls
+            worker=self.task.worker,
+            status="failed",
+            round=self.round,
+            error=error,
+            tool_calls=self.tool_calls,
         )
 
 

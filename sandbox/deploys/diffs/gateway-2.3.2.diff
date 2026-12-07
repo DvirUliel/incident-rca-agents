@@ -1,0 +1,9 @@
+--- a/sandbox_common/logs.py
++++ b/sandbox_common/logs.py
+@@ -27,7 +27,7 @@ class JsonFormatter(logging.Formatter):
+         entry: dict[str, object] = {
+-            "ts": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="milliseconds"),
++            "ts": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="seconds"),
+             "level": record.levelname.lower(),
+             "service": self.service,
+             "version": self.version(),

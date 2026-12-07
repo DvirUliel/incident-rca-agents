@@ -1,0 +1,17 @@
+--- a/orders_service/main.py
++++ b/orders_service/main.py
+@@ -20,6 +20,9 @@ logger = logging.getLogger("orders")
+ settings = OrdersSettings()
+ 
++# Customer history is expensive to compute; keep results in memory.
++_history_cache: dict[int, bytes] = {}
++
+ OrderStatus = Literal["pending", "paid", "payment_failed"]
+ 
+@@ -88,6 +91,8 @@ async def create_order(order: OrderIn, request: Request) -> Order:
+             order.currency,
+         )
++    # Cache the serialized history snapshot for this order.
++    _history_cache[order_id] = history_snapshot(order.customer_id)
+     # The connection goes back to the pool before calling payments, so a slow payments
+     # service can't also tie up the database.

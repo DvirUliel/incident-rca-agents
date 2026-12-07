@@ -1,0 +1,8 @@
+fault = "postgres-down"
+alert = "High 5xx error rate on gateway POST /checkout"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["postgres"]
+categories = ["infrastructure"]
+mechanism = "the Postgres database is down, so orders cannot connect to it and every order request fails with 500"

@@ -4,7 +4,9 @@ import random
 from typing import Literal
 from uuid import uuid4
 
-from prometheus_client import Histogram
+from fastapi import Request
+from fastapi.responses import JSONResponse
+from prometheus_client import Counter, Histogram
 from pydantic import BaseModel, Field
 from sandbox_common.app import create_app
 from sandbox_common.chaos import chaos
@@ -21,7 +23,20 @@ provider_duration_seconds = Histogram(
     buckets=LATENCY_BUCKETS,
 )
 
+provider_errors_total = Counter(
+    "payment_provider_errors_total", "Charges the external payment provider rejected with an error"
+)
+
 app = create_app("payments", settings)
+
+
+class ProviderError(Exception):
+    pass
+
+
+@app.exception_handler(ProviderError)
+async def provider_error_handler(request: Request, exc: ProviderError) -> JSONResponse:
+    return JSONResponse({"detail": "payment provider error"}, status_code=502)
 
 
 class ChargeRequest(BaseModel):
@@ -40,6 +55,11 @@ class ChargeResponse(BaseModel):
 @app.post("/charge")
 async def charge(request: ChargeRequest) -> ChargeResponse:
     currency = resolve_currency(request)
+    if chaos.state.deprecation_warnings:
+        logger.warning(
+            "provider API v1 is deprecated and will be removed on 2027-03-01, migrate to v2",
+            extra={"provider_api": "v1"},
+        )
     provider_s = await call_provider()
 
     charge_id = f"ch_{uuid4().hex[:12]}"
@@ -71,6 +91,13 @@ async def call_provider() -> float:
     delay += chaos.state.provider_latency_ms / 1000
     await asyncio.sleep(delay)
     provider_duration_seconds.observe(delay)
+    if random.random() < chaos.state.provider_error_rate:
+        provider_errors_total.inc()
+        logger.error(
+            "payment provider returned an error",
+            extra={"provider_status": 503, "provider_ms": round(delay * 1000)},
+        )
+        raise ProviderError
     if delay > settings.slow_provider_threshold_s:
         logger.warning(
             "slow response from payment provider", extra={"provider_ms": round(delay * 1000)}

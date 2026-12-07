@@ -1,0 +1,8 @@
+fault = "db-pool-exhaustion"
+alert = "High 5xx error rate on gateway POST /checkout"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["orders"]
+categories = ["resource_exhaustion"]
+mechanism = "orders' customer order-history query became slow (~1.5s) and holds its connection, so the 5-connection DB pool is exhausted and other requests time out waiting for a connection (503)"

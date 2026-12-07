@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     # How much the model thinks before answering. Workers run many short tool turns, so they
     # think less; the planner and reporter do the reasoning that matters.
     planner_effort: Effort = "medium"
+    judge_effort: Effort = "medium"
     reporter_effort: Effort = "medium"
     worker_effort: Effort = "low"
     llm_max_retries: int = Field(default=3, ge=0)
@@ -34,6 +35,7 @@ class Settings(BaseSettings):
     # The architecture an on-call engineer would know: who calls whom.
     topology_path: Path = Path("sandbox/topology.json")
 
+    # Follow-up rounds the Judge may request before the report is written anyway.
     judge_max_iterations: int = Field(default=2, ge=0, le=5)
     worker_max_tool_calls: int = Field(default=6, ge=1)
     worker_timeout_seconds: float = Field(default=60.0, gt=0)

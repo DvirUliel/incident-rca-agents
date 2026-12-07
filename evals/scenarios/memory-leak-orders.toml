@@ -1,0 +1,8 @@
+fault = "memory-leak-orders"
+alert = "orders resident memory above 100MB and rising"
+warmup_seconds = 90
+
+[ground_truth]
+services = ["orders"]
+categories = ["code_change", "resource_exhaustion"]
+mechanism = "orders release 3.9.0 added an in-memory history cache that stores an entry per order and is never evicted, so memory grows with every order (a leak)"

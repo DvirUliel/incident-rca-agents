@@ -38,11 +38,11 @@ Python 3.12, uv, LangGraph, langchain-anthropic, FastAPI, Pydantic v2, Postgres,
 - Chaos: `uv run chaos list | inject <scenario> | status | reset` (always `reset` after)
 - Tests: `uv run pytest` (integration tests need `docker compose up -d postgres`; fast only: `-m "not integration"`)
 - Lint/format: `uv run ruff check . && uv run ruff format .`
-- Types: `uv run mypy investigator sandbox tests`
+- Types: `uv run mypy investigator sandbox tests evals`
 - UIs: Grafana http://localhost:3000, Prometheus :9090, Loki :3100, Alloy :12345
 - Sandbox ports: gateway 8081, orders 8082, payments 8083, Postgres 55432
 - Run investigation (CLI, Phase 2): `uv run python -m investigator "<alert>"`
-- Evals (Phase 3): `uv run python -m evals.runner`
+- Evals (Phase 3): `uv run python -m evals.runner [--only <scenario>...] [--repeat N] [--label name]` (real API, ~$0.06 and ~4 min per scenario; results in `evals/results/`)
 
 ## Workflow rules
 - Work one phase at a time, in the order in `PLAN.md`. Don't start the next phase until I confirm the current one works.

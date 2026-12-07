@@ -10,6 +10,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from gateway_service.main import app
+from sandbox_common.chaos import ChaosUpdate, chaos
 
 CHECKOUT = {"customer_id": "cus_1", "amount": 20.0}
 
@@ -35,10 +36,12 @@ def orders() -> FakeOrders:
 
 @pytest.fixture
 def client(orders: FakeOrders) -> Iterator[TestClient]:
+    chaos.reset()
     with TestClient(app) as test_client:
         # Replace the real HTTP client created in lifespan with one wired to the fake.
         app.state.http = httpx.AsyncClient(transport=httpx.MockTransport(orders))
         yield test_client
+    chaos.reset()
 
 
 def test_checkout_proxies_orders_response(client: TestClient, orders: FakeOrders) -> None:
@@ -92,3 +95,12 @@ def test_orders_unreachable_becomes_502(client: TestClient, orders: FakeOrders) 
     orders.handler = refused
 
     assert client.post("/checkout", json=CHECKOUT).status_code == 502
+
+
+def test_bad_config_overrides_the_orders_timeout(client: TestClient, orders: FakeOrders) -> None:
+    client.post("/checkout", json=CHECKOUT)
+    chaos.update(ChaosUpdate(orders_timeout_ms=100))
+    client.post("/checkout", json=CHECKOUT)
+
+    timeouts = [r.extensions["timeout"]["read"] for r in orders.received]
+    assert timeouts == [5.0, 0.1]

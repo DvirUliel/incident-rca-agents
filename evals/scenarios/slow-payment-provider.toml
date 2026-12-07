@@ -1,0 +1,8 @@
+fault = "slow-payment-provider"
+alert = "High 5xx error rate on gateway POST /checkout"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["payments", "payment provider", "external payment provider"]
+categories = ["dependency_latency"]
+mechanism = "the external payment provider became slow (~2.5s), so orders' 2s call to payments times out and checkouts fail with 504"

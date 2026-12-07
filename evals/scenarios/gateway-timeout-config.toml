@@ -1,0 +1,8 @@
+fault = "gateway-timeout-config"
+alert = "High 5xx error rate on gateway POST /checkout"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["gateway"]
+categories = ["config_change"]
+mechanism = "gateway release 2.4.0 lowered its timeout to orders from 5s to 100ms, below orders' normal latency, so the gateway gives up on healthy requests and returns 504"

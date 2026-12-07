@@ -5,6 +5,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from investigator.graph.deps import Deps
 from investigator.graph.llm import structured
 from investigator.graph.prompts import planner as prompts
+from investigator.graph.render import timing_text
 from investigator.graph.state import InvestigationState, PlannerOutput
 
 
@@ -14,7 +15,7 @@ async def plan(state: InvestigationState, deps: Deps) -> dict[str, Any]:
         HumanMessage(
             prompts.USER.format(
                 alert=state["alert"],
-                started_at=state["started_at"].isoformat(),
+                timing=timing_text(state["fired_at"], state["started_at"]),
                 topology=deps.topology.model_dump_json(indent=2),
             )
         ),

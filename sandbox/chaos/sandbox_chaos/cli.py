@@ -8,57 +8,13 @@ uv run chaos reset
 
 import argparse
 import json
-import os
+import subprocess
 import sys
 
 import httpx
 
-from sandbox_chaos.deploys import record_deploy, reset_log
+from sandbox_chaos import control
 from sandbox_chaos.scenarios import SCENARIOS
-
-SERVICE_URLS = {
-    "gateway": os.environ.get("GATEWAY_ADMIN_URL", "http://localhost:8081"),
-    "orders": os.environ.get("ORDERS_ADMIN_URL", "http://localhost:8082"),
-    "payments": os.environ.get("PAYMENTS_ADMIN_URL", "http://localhost:8083"),
-}
-
-
-def cmd_list() -> None:
-    for scenario in SCENARIOS.values():
-        print(f"{scenario.name:<24} {scenario.description}")
-
-
-def cmd_inject(name: str) -> None:
-    scenario = SCENARIOS.get(name)
-    if scenario is None:
-        sys.exit(f"unknown scenario {name!r}. Try: chaos list")
-    with httpx.Client(timeout=5) as client:
-        for call in scenario.calls:
-            client.put(
-                f"{SERVICE_URLS[call.service]}{call.path}", json=call.body
-            ).raise_for_status()
-            print(f"  {call.service}{call.path} <- {call.body}")
-    if scenario.deploy:
-        record = record_deploy(scenario.deploy)
-        print(f"  deploy recorded: {record['id']} {record['service']} {record['version']}")
-    print(f"injected {name}")
-
-
-def cmd_reset() -> None:
-    with httpx.Client(timeout=5) as client:
-        for service, url in SERVICE_URLS.items():
-            client.post(f"{url}/admin/reset").raise_for_status()
-            print(f"  {service} reset")
-    reset_log()
-    print("sandbox reset, deploy log rebuilt from seed")
-
-
-def cmd_status() -> None:
-    with httpx.Client(timeout=5) as client:
-        for service, url in SERVICE_URLS.items():
-            state = client.get(f"{url}/admin/chaos").json()
-            active = {k: v for k, v in state.items() if v}
-            print(f"  {service:<9} {json.dumps(active) if active else 'healthy'}")
 
 
 def main() -> None:
@@ -73,12 +29,25 @@ def main() -> None:
 
     try:
         if args.command == "list":
-            cmd_list()
+            for scenario in SCENARIOS.values():
+                print(f"{scenario.name:<36} {scenario.description}")
         elif args.command == "inject":
-            cmd_inject(args.scenario)
+            _print_lines(control.inject(args.scenario))
+            print(f"injected {args.scenario}")
         elif args.command == "reset":
-            cmd_reset()
+            _print_lines(control.reset())
+            print("sandbox reset")
         elif args.command == "status":
-            cmd_status()
+            for service, active in control.status().items():
+                print(f"  {service:<9} {json.dumps(active) if active else 'healthy'}")
+    except control.UnknownScenarioError:
+        sys.exit(f"unknown scenario {args.scenario!r}. Try: chaos list")
     except httpx.ConnectError:
         sys.exit("can't reach the sandbox. Is it running? (docker compose up -d)")
+    except subprocess.CalledProcessError as exc:
+        sys.exit(f"docker compose failed: {exc.stderr.decode().strip()}")
+
+
+def _print_lines(lines: list[str]) -> None:
+    for line in lines:
+        print(f"  {line}")

@@ -1,0 +1,8 @@
+fault = "bad-deploy-payments"
+alert = "High 5xx error rate on gateway POST /checkout"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["payments"]
+categories = ["code_change"]
+mechanism = "payments release 1.4.0 calls .upper() on the currency without a default, so charges without a currency raise AttributeError (500) and checkouts fail"

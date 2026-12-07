@@ -36,10 +36,10 @@ class MetricInfo(BaseModel):
     name: str
     type: str
     help: str
+    services: list[str]
 
 
 class MetricCatalog(BaseModel):
-    service: str
     metrics: list[MetricInfo]
 
 
@@ -85,20 +85,33 @@ async def prom_query_range(
     )
 
 
-async def list_metrics(client: httpx.AsyncClient, base_url: str, service: str) -> MetricCatalog:
-    names_response = await client.get(
-        f"{base_url}/api/v1/label/__name__/values",
-        params={"match[]": f'{{service="{service}"}}'},
+async def list_metrics(
+    client: httpx.AsyncClient, base_url: str, service: str | None = None
+) -> MetricCatalog:
+    """The metrics one service exposes, or every service's (most are shared) in one call."""
+    services: list[str] = (
+        [service]
+        if service
+        else _check(await client.get(f"{base_url}/api/v1/label/service/values"))
     )
-    names: list[str] = _check(names_response)
-    if not names:
+    names = {s: await _metric_names(client, base_url, s) for s in services}
+    if not any(names.values()):
         raise ToolError(f"no metrics found for service {service!r}")
 
     metadata = {
         name: _Metadata.model_validate(entries[0])
         for name, entries in _check(await client.get(f"{base_url}/api/v1/metadata")).items()
     }
-    return MetricCatalog(service=service, metrics=_catalog(names, metadata))
+    return MetricCatalog(metrics=_catalog(names, metadata))
+
+
+async def _metric_names(client: httpx.AsyncClient, base_url: str, service: str) -> list[str]:
+    response = await client.get(
+        f"{base_url}/api/v1/label/__name__/values",
+        params={"match[]": f'{{service="{service}"}}'},
+    )
+    names: list[str] = _check(response)
+    return names
 
 
 def _check(response: httpx.Response) -> Any:
@@ -127,22 +140,29 @@ def _to_series(item: _Matrix, start: datetime, step: int) -> Series:
     )
 
 
-def _catalog(names: list[str], metadata: dict[str, _Metadata]) -> list[MetricInfo]:
-    """Hides internals and collapses a histogram's _bucket/_count/_sum into one entry."""
-    catalog: dict[str, MetricInfo] = {}
-    for name in names:
-        if name.endswith("_created") or name.startswith(HIDDEN_METRIC_PREFIXES):
-            continue
-        base = next(
-            (name.removesuffix(s) for s in HISTOGRAM_SUFFIXES if name.endswith(s)),
-            name,
-        )
-        if base in metadata and metadata[base].type == "histogram":
-            name = base
-        meta = metadata.get(name)
-        catalog[name] = MetricInfo(
+def _catalog(
+    names_by_service: dict[str, list[str]], metadata: dict[str, _Metadata]
+) -> list[MetricInfo]:
+    """Hides internals, collapses a histogram's _bucket/_count/_sum into one entry, and lists
+    which services expose each metric."""
+    services_by_name: dict[str, set[str]] = {}
+    for service, names in names_by_service.items():
+        for name in names:
+            if name.endswith("_created") or name.startswith(HIDDEN_METRIC_PREFIXES):
+                continue
+            base = next(
+                (name.removesuffix(s) for s in HISTOGRAM_SUFFIXES if name.endswith(s)),
+                name,
+            )
+            if base in metadata and metadata[base].type == "histogram":
+                name = base
+            services_by_name.setdefault(name, set()).add(service)
+    return [
+        MetricInfo(
             name=name,
-            type=meta.type if meta else "unknown",
-            help=meta.help if meta else "",
+            type=metadata[name].type if name in metadata else "unknown",
+            help=metadata[name].help if name in metadata else "",
+            services=sorted(services),
         )
-    return sorted(catalog.values(), key=lambda m: m.name)
+        for name, services in sorted(services_by_name.items())
+    ]

@@ -72,6 +72,7 @@ Scope decisions: Claude models, small web UI, logs + metrics only (traces later)
 | 7–10 | Variants + **red herrings** (noisy unrelated warnings, harmless deploy just before the incident) | Tests that the agents don't jump to conclusions |
 
 Goal: 3 scenarios for the MVP, 10+ by Phase 3, 20 (variants) by the end.
+Implemented in Phase 3: the 10 scenarios in `evals/scenarios/` (D31). Postgres-down covers #6; #5 became a gateway timeout config rollout.
 
 ---
 
@@ -84,6 +85,8 @@ alert ─► Planner ──Send()──► [LogsAgent, MetricsAgent, DeployAgent
               └──── needs_more ◄──── Judge ──── accepted ──► Reporter ─► RCA
                    (max 2 loops)
 ```
+
+As built (D30): `needs_more` sends the Judge's follow-up tasks straight to the workers, not back through the Planner.
 
 ### State (Pydantic / TypedDict)
 - `alert`, `time_window`
@@ -133,7 +136,7 @@ alert ─► Planner ──Send()──► [LogsAgent, MetricsAgent, DeployAgent
 - [x] Phase 0: Setup (repo: github.com/DvirUliel/incident-rca-agents, private)
 - [x] Phase 1: Sandbox (3 scenarios verified live; see docs/learning/phase-1.md)
 - [x] Phase 2: Agent MVP (3/3 scenarios correct live; see docs/learning/phase-2.md)
-- [ ] Phase 3: Judge + evals
+- [x] Phase 3: Judge + evals (10 scenarios: baseline 7/10 → 10/10 after fixes, one run each; see docs/learning/phase-3.md)
 - [ ] Phase 4: API
 - [ ] Phase 5: UI
 - [ ] Phase 6: Polish

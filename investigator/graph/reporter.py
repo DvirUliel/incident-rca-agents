@@ -1,4 +1,3 @@
-import json
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -6,6 +5,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from investigator.graph.deps import Deps
 from investigator.graph.llm import structured
 from investigator.graph.prompts import reporter as prompts
+from investigator.graph.render import findings_text, hypotheses_text, timing_text
 from investigator.graph.state import Finding, InvestigationState, RCAReport
 
 
@@ -15,23 +15,24 @@ async def report(state: InvestigationState, deps: Deps) -> dict[str, Any]:
         # Nothing to reason about, so don't pay a model to guess.
         return {"report": _no_evidence_report(findings)}
 
+    verdict = state.get("verdict")
     messages = [
         SystemMessage(prompts.SYSTEM),
         HumanMessage(
             prompts.USER.format(
                 alert=state["alert"],
-                started_at=state["started_at"].isoformat(),
-                hypotheses=_as_json(state.get("hypotheses", [])),
-                findings=_as_json(findings),
+                timing=timing_text(state["fired_at"], state["started_at"]),
+                hypotheses=hypotheses_text(state.get("hypotheses", [])),
+                # Rejected evidence never reaches the report, so it can't be cited.
+                findings=findings_text(
+                    findings, state.get("evidence_checks", []), verified_only=True
+                ),
+                assessment=verdict.assessment if verdict else "none",
             )
         ),
     ]
     rca, call = await structured(deps.reporter_model, RCAReport, messages, "reporter")
     return {"report": rca, "usage": [call]}
-
-
-def _as_json(items: list[Any]) -> str:
-    return json.dumps([item.model_dump(mode="json") for item in items], indent=1)
 
 
 def _no_evidence_report(findings: list[Finding]) -> RCAReport:

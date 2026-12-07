@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 import httpx
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
@@ -22,6 +23,7 @@ from tests.investigator.graph.fakes import (
 )
 
 TASK = Task(worker="logs", objective="check orders errors")
+STARTED_AT = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
 
 
 class EchoArgs(BaseModel):
@@ -43,7 +45,8 @@ def worker(script: Script, tool: AgentTool | None = None, **settings: object) ->
     return WorkerRun(
         task=TASK,
         alert="5xx on gateway",
-        started_at="2026-12-06T12:00:00+00:00",
+        fired_at=STARTED_AT,
+        started_at=STARTED_AT,
         model=ScriptedChatModel(script=script),
         tools=[tool or echo_tool()],
         settings=make_settings(**settings),

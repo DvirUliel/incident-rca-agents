@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from investigator.tools.errors import ToolError
-from investigator.tools.loki import MAX_LINE_CHARS, loki_query
+from investigator.tools.loki import MAX_LINE_CHARS, _compact, loki_query
 
 FIXTURES = Path(__file__).parent / "fixtures"
 NOW = datetime(2026, 12, 6, 10, 8, tzinfo=UTC)
@@ -49,6 +49,9 @@ async def test_traceback_keeps_the_exception_and_stays_short() -> None:
 
     traceback_line = next(line.line for line in result.lines if "exc" in line.line)
     assert "AttributeError: 'NoneType' object has no attribute 'upper'" in traceback_line
+    # The frame that raised, with its code, survives the trimming.
+    assert "payments_service/main.py" in traceback_line
+    assert "request.currency.upper()" in traceback_line
     assert len(traceback_line) <= MAX_LINE_CHARS
     assert "ts" not in json.loads(traceback_line)
 
@@ -95,3 +98,28 @@ async def test_server_error_is_not_a_tool_error() -> None:
 
     with pytest.raises(httpx.HTTPStatusError):
         await loki_query(client, LOKI, '{service="orders"}', now=NOW)
+
+
+ASYNC_TRACEBACK = """Traceback (most recent call last):
+  File "/venv/site-packages/orders_service/db.py", line 39, in acquire
+    conn = await pool.acquire(timeout=timeout_s)
+  File "/venv/site-packages/asyncpg/connect_utils.py", line 1092, in _connect_addr
+    return await __connect_addr(params, True, *args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/asyncio/base_events.py", line 905, in getaddrinfo
+    return await self.run_in_executor(
+  File "/usr/local/lib/python3.12/socket.py", line 978, in getaddrinfo
+    for res in _socket.getaddrinfo(host, port, family, type, proto, flags):
+socket.gaierror: [Errno -2] Name or service not known"""
+
+
+def test_traceback_keeps_library_frames_above_stdlib_plumbing() -> None:
+    line = json.dumps({"msg": "unhandled exception", "exc": ASYNC_TRACEBACK})
+
+    exc = json.loads(_compact(line))["exc"]
+
+    # The database driver frame says what failed; the asyncio/socket frames don't.
+    assert "asyncpg/connect_utils.py:1092 in _connect_addr" in exc
+    assert "orders_service/db.py:39 in acquire" in exc
+    assert "base_events.py" not in exc
+    assert exc.endswith("socket.gaierror: [Errno -2] Name or service not known")

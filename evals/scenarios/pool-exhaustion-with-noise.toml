@@ -1,0 +1,9 @@
+# Red herring: payments logs a deprecation warning on every charge, louder than the real errors.
+fault = "pool-exhaustion-with-noise"
+alert = "High 5xx error rate on gateway POST /checkout"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["orders"]
+categories = ["resource_exhaustion"]
+mechanism = "orders' customer order-history query became slow and holds its connection, exhausting the 5-connection DB pool; the payments deprecation warnings are unrelated noise"

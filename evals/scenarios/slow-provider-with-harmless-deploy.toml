@@ -1,0 +1,9 @@
+# Red herring: a gateway deploy that only shortens log timestamps lands as the incident starts.
+fault = "slow-provider-with-harmless-deploy"
+alert = "High 5xx error rate on gateway POST /checkout"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["payments", "payment provider", "external payment provider"]
+categories = ["dependency_latency"]
+mechanism = "the external payment provider became slow (~2.5s), so orders' call to payments times out; the gateway 2.3.2 deploy only changed the log timestamp format and is unrelated"

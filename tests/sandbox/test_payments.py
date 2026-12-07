@@ -57,6 +57,29 @@ def test_bad_release_logs_the_traceback(
     assert isinstance(tracebacks[0].exc_info[1], AttributeError)  # type: ignore[index]
 
 
+def test_provider_errors_become_502_and_are_logged(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    client.put("/admin/chaos", json={"provider_error_rate": 1.0})
+    with caplog.at_level("ERROR"):
+        response = client.post("/charge", json=CHARGE)
+
+    assert response.status_code == 502
+    assert "payment provider returned an error" in caplog.messages
+    assert "payment_provider_errors_total 1.0" in client.get("/metrics").text
+
+
+def test_deprecation_warnings_are_noise_only(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    client.put("/admin/chaos", json={"deprecation_warnings": True})
+    with caplog.at_level("WARNING"):
+        response = client.post("/charge", json=CHARGE)
+
+    assert response.status_code == 200
+    assert any("deprecated" in m for m in caplog.messages)
+
+
 def test_reset_restores_healthy_state(client: TestClient) -> None:
     client.put("/admin/chaos", json={"strict_currency": True, "provider_latency_ms": 500})
     client.put("/admin/release", json={"version": "1.4.0"})

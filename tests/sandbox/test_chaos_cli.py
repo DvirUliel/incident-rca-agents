@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
-from sandbox_chaos import deploys
+from sandbox_chaos import control, deploys
 from sandbox_chaos.scenarios import SCENARIOS
 
 
@@ -31,3 +31,13 @@ def test_reset_then_record_deploy(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert records[-1]["version"] == "1.4.0"
     assert all("hours_ago" not in r for r in records)
     assert [r["deployed_at"] for r in records] == sorted(r["deployed_at"] for r in records)
+
+
+def test_scenarios_only_stop_containers_that_reset_restarts() -> None:
+    for scenario in SCENARIOS.values():
+        assert set(scenario.stop) <= set(control.STOPPABLE), scenario.name
+
+
+def test_scenarios_only_call_known_services() -> None:
+    for scenario in SCENARIOS.values():
+        assert {c.service for c in scenario.calls} <= set(control.SERVICE_URLS), scenario.name

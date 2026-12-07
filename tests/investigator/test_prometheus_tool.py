@@ -98,6 +98,26 @@ async def test_catalog_hides_internals_and_collapses_histograms() -> None:
     assert not [n for n in by_name if n.startswith(("python_", "scrape_"))]
 
 
+async def test_catalog_for_all_services_lists_who_exposes_each_metric() -> None:
+    def route(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/label/service/values":
+            return fixture("prom_services.json")
+        if request.url.path == "/api/v1/metadata":
+            return fixture("prom_metadata.json")
+        # Every service gets payments' names, plus one metric of its own.
+        service = request.url.params["match[]"].split('"')[1]
+        names = httpx.Response(200, content=(FIXTURES / "prom_payments_names.json").read_bytes())
+        data = names.json()["data"] + [f"{service}_only_total"]
+        return httpx.Response(200, json={"status": "success", "data": data})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(route))
+    catalog = await list_metrics(client, PROM)
+
+    by_name = {m.name: m for m in catalog.metrics}
+    assert by_name["http_requests_total"].services == ["gateway", "orders", "payments"]
+    assert by_name["orders_only_total"].services == ["orders"]
+
+
 async def test_unknown_service_becomes_tool_error() -> None:
     empty = httpx.Response(200, json={"status": "success", "data": []})
     client = client_for({"/api/v1/label/__name__/values": empty})

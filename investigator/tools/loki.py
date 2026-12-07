@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -6,9 +7,10 @@ from pydantic import BaseModel
 
 from investigator.tools.errors import ToolError
 
-MAX_LINE_CHARS = 800
-# A Python traceback ends with the exception, so we keep its tail, not its head.
-TRACEBACK_TAIL_LINES = 5
+MAX_LINE_CHARS = 1000
+# Frames kept from a traceback, counted from the end, outside the standard library.
+TRACEBACK_FRAMES = 4
+_FRAME = re.compile(r'^\s*File "(?P<path>[^"]+)", line (?P<line>\d+), in (?P<func>.+)$')
 
 
 class LogLine(BaseModel):
@@ -85,6 +87,24 @@ def _compact(raw: str) -> str:
 
     record.pop("ts", None)
     if isinstance(record.get("exc"), str):
-        frames = [ln for ln in record["exc"].splitlines() if ln.strip().strip("^")]
-        record["exc"] = "...\n" + "\n".join(frames[-TRACEBACK_TAIL_LINES:])
+        record["exc"] = _compact_traceback(record["exc"])
     return json.dumps(record)[:MAX_LINE_CHARS]
+
+
+def _compact_traceback(exc: str) -> str:
+    """Keeps the exception and the last few frames of the service's own code and libraries.
+
+    In async code the final frames are standard-library plumbing (asyncio, socket), while the
+    frame that says what failed (a database driver, the service's handler) sits just above.
+    """
+    lines = [line for line in exc.splitlines() if line.strip().strip("^")]
+    frames: list[str] = []
+    for i, line in enumerate(lines):
+        match = _FRAME.match(line)
+        if match is None or "site-packages" not in match["path"]:
+            continue
+        path = match["path"].split("site-packages/")[-1]
+        code = lines[i + 1].strip() if i + 1 < len(lines) and not _FRAME.match(lines[i + 1]) else ""
+        frames.append(f"{path}:{match['line']} in {match['func']}: {code}")
+    exception = next((line for line in reversed(lines) if not line.startswith(" ")), "")
+    return "\n".join(["...", *frames[-TRACEBACK_FRAMES:], exception])

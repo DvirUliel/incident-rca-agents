@@ -1,0 +1,8 @@
+fault = "slow-payment-provider-mild"
+alert = "High p95 latency on gateway POST /checkout (above 1s)"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["payments", "payment provider", "external payment provider"]
+categories = ["dependency_latency"]
+mechanism = "the external payment provider added about 1.2s of latency, which slows every checkout without causing timeouts"

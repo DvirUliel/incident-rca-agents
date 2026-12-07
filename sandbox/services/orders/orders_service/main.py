@@ -20,6 +20,10 @@ from orders_service.migrations import migrate
 logger = logging.getLogger("orders")
 settings = OrdersSettings()
 
+# Release 3.9.0's history cache: keyed by order id and never evicted, so it only grows.
+_history_cache: dict[int, bytes] = {}
+chaos.on_reset(_history_cache.clear)
+
 OrderStatus = Literal["pending", "paid", "payment_failed"]
 
 
@@ -86,6 +90,9 @@ async def create_order(order: OrderIn, request: Request) -> Order:
             order.amount,
             order.currency,
         )
+    if chaos.state.leak_kb_per_order:
+        # Filled with data, not bytes(n): zeroed memory from calloc isn't counted in RSS.
+        _history_cache[order_id] = b"h" * (chaos.state.leak_kb_per_order * 1024)
     # The connection goes back to the pool before calling payments, so a slow payments
     # service can't also tie up the database.
 
