@@ -136,7 +136,7 @@ As built (D30): `needs_more` sends the Judge's follow-up tasks straight to the w
 - [x] Phase 0: Setup (repo: github.com/DvirUliel/incident-rca-agents, private)
 - [x] Phase 1: Sandbox (3 scenarios verified live; see docs/learning/phase-1.md)
 - [x] Phase 2: Agent MVP (3/3 scenarios correct live; see docs/learning/phase-2.md)
-- [x] Phase 3: Judge + evals (10 scenarios: baseline 7/10 → 10/10 after fixes, one run each; see docs/learning/phase-3.md)
+- [x] Phase 3: Judge + evals (10 scenarios: baseline 7/10 → 10/10 after fixes, then 29/30 over 3 repeats; see docs/learning/phase-3.md)
 - [ ] Phase 4: API
 - [ ] Phase 5: UI
 - [ ] Phase 6: Polish

@@ -30,13 +30,18 @@ Results are in `evals/results/<time>-<label>.md`; the full JSON next to it is gi
 | `baseline` | Judge + evals, Phase 2 prompts | 7/10 | 5/10 | $0.085 | 59s |
 | `alert-window` | alert start time + default windows, one `list_metrics` call, prompt fixes | 8/10 | 8/10 | $0.074 | 47s |
 | `traceback-timing` | tracebacks keep library frames; "cause must be active at the alert" | **10/10** | **10/10** | $0.079 | 49s |
+| `repeat3` | nothing: same code (commit `a2d59b3`), every scenario 3 times | **29/30** | **28/30** | $0.076 | 49s |
 
 **What each failure taught us** (every fix came from reading failed runs one by one):
 1. Baseline: all 3 failures blamed *earlier* incidents. Agents queried 60-180 minute windows and found leftovers from scenarios run minutes before. → anchor everything to the alert's start time.
 2. `postgres-down`: agents saw `socket.gaierror` and couldn't say which host failed. The traceback said so (`asyncpg/connect_utils.py`), but the Loki tool kept only the last 5 lines, which in async code are socket plumbing. → a tool bug from Phase 2 that only an eval could find.
 3. `slow-payment-provider-mild`: the agents found database errors, noted they had *ended before the alert*, and the Judge still chose them. → the Judge's rule: the cause must be active when the alert fires.
 
-**How much to trust 10/10:** not much on its own. It's one run per scenario, and the prompts were tuned on these same 10 scenarios, so the last run is partly a training score. To measure honestly: repeat runs (`--repeat 3`) for variance, and new scenario variants that were never used for tuning (the plan's 20 by Phase 6) as a held-out test set.
+**How much to trust 10/10:** a single run was not enough, so we repeated every scenario 3 times on the committed code: **29/30 (97%)**, with explanations 28/30. The two misses:
+- `postgres-down`, run 2: the system blamed **orders** with "DNS resolution fails for the database". The evidence was right: when Docker stops a container, its hostname disappears, so orders sees `socket.gaierror: Name or service not known`, not "connection refused". The agents reported the symptom accurately but didn't make the jump "the host can't be resolved, so the database is probably down", and the Reporter refused to state a mechanism no finding stated (which is the rule we gave it). 1 of 3 runs, so this is the least stable scenario.
+- `db-pool-exhaustion`, run 3: root cause correct, explanation marked wrong. The slow-query evidence that explains *why* the pool filled was rejected (paraphrased snippets), so the report honestly said "why is not established". That's the "notes in the snippet" backlog item costing a real result.
+
+What 29/30 still doesn't prove: the prompts were tuned on these same 10 scenarios, so it's partly a training score. The next honest step is new scenario variants never used for tuning (the plan's 20 by Phase 6) as a held-out test set. Runs vary: the same scenario took 1-2 Judge rounds and $0.05-0.11 across attempts.
 
 ## Read the code in this order
 1. `investigator/graph/state.py`: `ToolRecord`, `EvidenceCheck`, `JudgeReview`, `fired_at`, `judge_rounds`
@@ -65,7 +70,8 @@ Results are in `evals/results/<time>-<label>.md`; the full JSON next to it is gi
 **Context windows in time, not just tokens.** Most failures came from the agents looking at the wrong *time range*. Real alerts carry a start time; using it is as important as any prompt.
 
 ## Weak spots and backlog
-- **Overfitting:** tuned and scored on the same 10 scenarios, one run each. Needs `--repeat` runs and held-out scenarios.
+- **Overfitting:** tuned and scored on the same 10 scenarios. Repeats done (29/30); held-out scenarios still needed.
+- **`postgres-down` is the least stable scenario** (2/3): the DNS error is a correct but indirect signal. Possible fixes, each to be measured: a topology hint that orders' database host is `postgres`, or a worker rule to name the host that failed.
 - **Rejected ≠ hallucinated.** In the last run, 22/176 evidence items were rejected: 5 cited calls that never ran, about 15 were real lines paraphrased or annotated inside the quote ("... (ts 11:14:26; newest order...)"), and at least 1 was a **verifier false negative**: Loki's newest-N lines changed between the worker's call and the Judge's re-run because of ingestion lag. Fixes to try, each with a full eval run: "notes go in the claim, not the snippet"; re-run log queries with a larger limit for verification.
 - **Haiku ignores soft defaults:** workers still pass `minutes=30-60` sometimes. The Judge rule now catches the consequence; a harder limit would be the next step if it regresses.
 - **The numbers mode for metrics** is a heuristic (D29).
@@ -75,7 +81,7 @@ Results are in `evals/results/<time>-<label>.md`; the full JSON next to it is gi
 ## Interview questions
 
 1. **How do you know your agent system works?**
-   Evals: 10 injected faults with known root causes, scored by exact match on service and category, plus an LLM-graded explanation, rejected evidence, cost and time. The baseline was 7/10; reading each failed run led to three changes, measured one set at a time, reaching 10/10. I'd also say what that number doesn't prove: one run each, tuned on the same set, so the next step is repeats and held-out scenarios.
+   Evals: 10 injected faults with known root causes, scored by exact match on service and category, plus an LLM-graded explanation, rejected evidence, cost and time. The baseline was 7/10; reading each failed run led to three changes, measured one set at a time, reaching 10/10. Because one run is noisy, I repeated each scenario 3 times on the committed code: 29/30. I'd also say what that doesn't prove: it was tuned on the same set, so the next step is held-out scenarios.
 
 2. **How do you stop the agents from making up evidence?**
    Every claim must cite `{tool, query, snippet}`. The Judge re-runs the exact recorded call (same arguments, same time anchor) and checks that the snippet is in the result, in code. A query the worker never ran is rejected outright. Only verified evidence reaches the Reporter, and its prompt forbids mechanisms no finding states.
@@ -99,7 +105,7 @@ Results are in `evals/results/<time>-<label>.md`; the full JSON next to it is gi
    It adds a Sonnet call per round, plus about 20s and $0.02 when it asks for follow-ups. It also adds backend queries for re-runs (cached per call). Re-running assumes the data hasn't changed, and ingestion lag breaks that occasionally. And it verifies that evidence is real, not that the reasoning is right; that part is the LLM review, which can still be wrong.
 
 ## Limitations
-- Ten scenarios, one run each, tuned on the same set: the accuracy number has wide error bars.
+- Ten scenarios, tuned on the same set: even 29/30 over 3 repeats has wide error bars and is partly a training score.
 - The explanation grader is itself an LLM and can be wrong; it's a secondary number.
 - The evals give the investigation a start time 30s after the injection, slightly cleaner than a real alert's.
 - One run takes about 40 minutes because of the cooldowns; that's the cost of runs that don't leak into each other.
