@@ -15,7 +15,7 @@ from investigator.graph.workers import ToolCallEvent
 from investigator.run import InvestigationResult, investigate
 
 
-def print_event(mode: str, chunk: Any) -> None:
+async def print_event(mode: str, chunk: Any) -> None:
     if mode == "custom" and isinstance(chunk, ToolCallEvent):
         error = "" if chunk.ok else "  -> error"
         print(f"  [{chunk.worker}] {chunk.tool} {json.dumps(chunk.args)}{error}")

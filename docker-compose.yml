@@ -54,6 +54,23 @@ services:
       timeout: 3s
       retries: 10
 
+  # The investigator's own database: investigations, events and LangGraph checkpoints.
+  # Kept apart from the sandbox Postgres so a database incident can still be investigated.
+  rca-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: rca
+      POSTGRES_PASSWORD: rca
+      POSTGRES_DB: rca
+    ports: ["55433:5432"]
+    volumes:
+      - rcadata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rca -d rca"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   loadgen:
     build: { context: ., dockerfile: sandbox/loadgen/Dockerfile }
     environment:
@@ -102,3 +119,4 @@ services:
 
 volumes:
   pgdata:
+  rcadata:

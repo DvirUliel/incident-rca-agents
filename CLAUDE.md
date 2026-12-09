@@ -36,12 +36,14 @@ Python 3.12, uv, LangGraph, langchain-anthropic, FastAPI, Pydantic v2, Postgres,
 - Install everything (all workspace packages): `uv sync --all-packages`
 - Start stack: `docker compose up -d --build --wait`
 - Chaos: `uv run chaos list | inject <scenario> | status | reset` (always `reset` after)
-- Tests: `uv run pytest` (integration tests need `docker compose up -d postgres`; fast only: `-m "not integration"`)
+- Tests: `uv run pytest` (integration tests need `docker compose up -d postgres rca-db`; fast only: `-m "not integration"`)
 - Lint/format: `uv run ruff check . && uv run ruff format .`
 - Types: `uv run mypy investigator sandbox tests evals`
 - UIs: Grafana http://localhost:3000, Prometheus :9090, Loki :3100, Alloy :12345
 - Sandbox ports: gateway 8081, orders 8082, payments 8083, Postgres 55432
+- Investigator: API :8000 (docs at /docs), its own Postgres `rca-db` :55433 (D38)
 - Run investigation (CLI, Phase 2): `uv run python -m investigator "<alert>"`
+- API (Phase 4): `uv run uvicorn investigator.api.app:create_app --factory --port 8000` (needs `docker compose up -d rca-db`)
 - Evals (Phase 3): `uv run python -m evals.runner [--only <scenario>...] [--repeat N] [--label name]` (real API, ~$0.08 and ~4 min per scenario; results in `evals/results/`)
 
 ## Workflow rules

@@ -26,7 +26,10 @@ class Settings(BaseSettings):
     worker_effort: Effort = "low"
     llm_max_retries: int = Field(default=3, ge=0)
 
-    database_url: str = "postgresql://rca:rca@localhost:55432/rca"
+    # The investigator's own database (rca-db), separate from the sandbox Postgres it may be
+    # investigating: the postgres-down scenario must not take the investigator down with it.
+    database_url: str = "postgresql://rca:rca@localhost:55433/rca"
+    db_pool_max_size: int = Field(default=10, ge=1)
     prometheus_url: str = "http://localhost:9090"
     loki_url: str = "http://localhost:3100"
     # Stands in for a CI/CD system's release history. Relative to the repo root.
@@ -41,6 +44,12 @@ class Settings(BaseSettings):
     worker_timeout_seconds: float = Field(default=60.0, gt=0)
     tool_retry_attempts: int = Field(default=3, ge=1)
     tool_retry_base_delay_s: float = Field(default=0.5, ge=0)
+
+    # Each investigation costs money and queries the backends, so only a few run at once;
+    # the rest wait as "queued".
+    max_concurrent_investigations: int = Field(default=2, ge=1)
+    # Hard limit for one investigation, follow-up rounds included (a normal one takes ~1 min).
+    investigation_timeout_seconds: float = Field(default=600.0, gt=0)
 
     log_level: str = "INFO"
 

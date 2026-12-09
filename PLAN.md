@@ -13,7 +13,7 @@ Scope decisions: Claude models, small web UI, logs + metrics only (traces later)
 | Agents | LangGraph + `langchain-anthropic` | Fan-out (Send API), loops, checkpointing |
 | Models | Sonnet 5.5 for Planner/Judge/Reporter, Haiku 5.5 for Workers | Quality where it matters, cheaper on tool loops. Configurable via env |
 | API | FastAPI, async, SSE | |
-| Storage | Postgres (LangGraph `AsyncPostgresSaver` + `investigations` table) | Already in the sandbox stack |
+| Storage | Postgres (LangGraph `AsyncPostgresSaver` + `investigations` table) | Its own `rca-db` container, apart from the sandbox (D38) |
 | Sandbox services | 3 independent FastAPI services, each with its own Dockerfile + shared `sandbox/common` lib | Real microservice boundaries (see D11) |
 | Telemetry | Prometheus (metrics), Loki (logs), Grafana (optional, for viewing) | Real query APIs (PromQL / LogQL) |
 | UI | React + Vite + Tailwind, single page | Live agent timeline for the demo |
@@ -112,8 +112,10 @@ As built (D30): `needs_more` sends the Judge's follow-up tasks straight to the w
 ## 5. API
 
 - `POST /investigations` (body: alert, or `scenario_id`) → `{id}`, runs as a background asyncio task
+  - As built (D38): alert + optional `fired_at` only; scenario injection is decided in Phase 5.
 - `GET /investigations/{id}` → status, findings, report
 - `GET /investigations/{id}/events` → SSE stream: `planner.started`, `worker.tool_call`, `finding`, `judge.verdict`, `report`
+  - As built (D36): `status`, `planner.hypotheses`, `worker.tool_call`, `worker.finding`, `judge.verdict`, `report`; replayed from Postgres, resumable with `Last-Event-ID`.
 - `GET /investigations` → history
 - Graph state is checkpointed to Postgres, so a run can be resumed after a crash.
 
@@ -137,7 +139,7 @@ As built (D30): `needs_more` sends the Judge's follow-up tasks straight to the w
 - [x] Phase 1: Sandbox (3 scenarios verified live; see docs/learning/phase-1.md)
 - [x] Phase 2: Agent MVP (3/3 scenarios correct live; see docs/learning/phase-2.md)
 - [x] Phase 3: Judge + evals (10 scenarios: baseline 7/10 → 10/10 after fixes, then 29/30 over 3 repeats; see docs/learning/phase-3.md)
-- [ ] Phase 4: API
+- [x] Phase 4: API (background runs, SSE from a saved event log, Postgres checkpointing with crash resume verified live; see docs/learning/phase-4.md)
 - [ ] Phase 5: UI
 - [ ] Phase 6: Polish
 
@@ -152,13 +154,16 @@ Assumes about 3–4 focused hours/day, building with Claude Code.
 | 2. Agent MVP (CLI) | Tools + Planner → 3 parallel workers → Reporter; `python -m investigator "alert..."` works on 3 scenarios | 2–3 days |
 | 3. Judge + evals | Deterministic + LLM Judge, feedback loop, eval runner, 10 scenarios, first accuracy numbers, prompt tuning | 2–3 days |
 | 4. API | FastAPI, background runs, SSE events, Postgres checkpointing, retries/timeouts, tests | 1.5 days |
-| 5. UI | Live timeline + report page | 1.5–2 days |
+| 5. UI | Live timeline + report page. From here on: feature branches + pull requests, with a GitHub Actions check (lint, types, fast tests) on every PR | 1.5–2 days |
 | 6. Polish | Langfuse, cost tracking, 20 scenarios, CI, README with diagram + results table + demo GIF | 1.5–2 days |
 | **Total** | | **≈ 11.5–14.5 working days (~3 weeks part-time)** |
 
 **Biggest risk:** tuning accuracy in Phase 3. Getting from about 60% to 80%+ can take more time than planned. Mitigations: give agents good query templates, write a clear Judge rubric, and look at failed runs one by one.
 
 **Fastest path to something showable:** after Phase 2 (about 5 days) you already have a working demo in the CLI.
+
+### Agreed for Phase 6 (optional, decided then because it costs money)
+One public demo environment deployed from `main` by GitHub Actions: API + sandbox on a container host or small VM, UI on Vercel, secrets in GitHub Environments. Needs authentication, rate limiting and a spending cap first. Trunk-based (no per-environment branches); a separate staging environment isn't worth it while the only target is the sandbox. Write up how staging/production would work in a real deployment.
 
 ### Later (not in scope now)
 Traces (OpenTelemetry + Jaeger), Alertmanager webhook that starts investigations automatically, human approval of the suggested fix, Slack output.

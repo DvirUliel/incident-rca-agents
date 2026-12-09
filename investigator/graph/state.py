@@ -168,3 +168,19 @@ class InvestigationState(TypedDict):
     verdict: NotRequired[JudgeReview]
     usage: NotRequired[Annotated[list[LLMCall], operator.add]]
     report: NotRequired[RCAReport]
+
+
+# The only classes a checkpoint may contain. Restoring arbitrary classes from stored data
+# is how deserialization attacks work, so the checkpointer refuses anything else (D37).
+CHECKPOINT_TYPES: tuple[type[BaseModel], ...] = (
+    Hypothesis,
+    Task,
+    Evidence,
+    ToolRecord,
+    Finding,
+    EvidenceCheck,
+    JudgeReview,
+    TimelineEvent,
+    RCAReport,
+    LLMCall,
+)

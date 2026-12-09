@@ -158,3 +158,25 @@ Add an entry **before** a library is added to the project.
   - `with_structured_output(Model, method="json_schema", include_raw=True)`: Claude's native structured outputs, returns a validated Pydantic object plus the raw message (for token usage). **Not** the default `function_calling` method: it forces a tool call, which Sonnet 5.5 rejects with a 400.
   - `AIMessage.usage_metadata`: input/output tokens, used to print the cost of each run
 - **Docs:** https://docs.langchain.com/oss/python/integrations/chat/anthropic
+
+## API (Phase 4)
+
+### FastAPI + uvicorn (now also in the investigator)
+- Already described under Sandbox services. The investigator API uses the same two, plus FastAPI's built-in Server-Sent Events support (`fastapi.sse.EventSourceResponse`, `ServerSentEvent`, added in recent FastAPI versions), so no separate SSE library is needed.
+- **Why not `sse-starlette`:** it was the standard choice before FastAPI had SSE built in. One less dependency now.
+- **Core concepts / APIs we use:** an `async` generator that yields `ServerSentEvent(id=..., event=..., data=...)`, returned through `response_class=EventSourceResponse`; the `Last-Event-ID` request header for resuming; keep-alive comments so proxies don't close an idle stream; `lifespan` to open and close the DB pool and resume interrupted runs.
+- **Docs:** https://fastapi.tiangolo.com/tutorial/server-sent-events/
+
+### psycopg 3 (`psycopg[binary,pool]`)
+- **What it is:** The modern PostgreSQL driver for Python, with sync and async APIs. `psycopg_pool` adds connection pools.
+- **Why we use it here:** The LangGraph Postgres checkpointer is built on it, so using it for our own tables too means one driver and one connection pool in the investigator. `binary` ships the C speedups as a wheel (no compiler needed).
+- **Alternatives and why not:** asyncpg (used in the sandbox's `orders`; slightly faster, but the checkpointer doesn't support it, so we'd run two drivers and two pools), SQLAlchemy (an ORM layer we don't need for two tables).
+- **Core concepts / APIs we use:** `AsyncConnectionPool(conninfo, open=False)` then `await pool.open()`; `async with pool.connection() as conn`; `%s` placeholders (parameters are sent separately, so no SQL injection); `psycopg.types.json.Jsonb` for JSONB columns; `row_factory=dict_row`; `conn.transaction()`.
+- **Docs:** https://www.psycopg.org/psycopg3/docs/
+
+### langgraph-checkpoint-postgres
+- **What it is:** LangGraph's checkpointer that saves graph state to Postgres.
+- **Why we use it here:** After every superstep (planner, the parallel workers, judge, reporter) the state is saved under the investigation's `thread_id`. If the API process dies, the run resumes from the last checkpoint instead of starting over, and workers that had already finished in the interrupted step are not run (or paid for) again.
+- **Alternatives and why not:** `InMemorySaver` (lost on restart, fine for tests), SQLite saver (we already run Postgres), our own snapshots (re-implementing what LangGraph does, worse).
+- **Core concepts / APIs we use:** `AsyncPostgresSaver(pool)`, `await saver.setup()` (creates its tables, safe to call every start), `graph.compile(checkpointer=saver)`, `config={"configurable": {"thread_id": id}}`, resuming with `graph.astream(None, config)`. It serializes state with its own serializer, so our Pydantic models and datetimes in the state survive the round trip.
+- **Docs:** https://langchain-ai.github.io/langgraph/concepts/persistence/

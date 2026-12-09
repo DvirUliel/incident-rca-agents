@@ -1,12 +1,15 @@
-"""Runs one investigation end to end. Shared by the CLI and the eval runner."""
+"""Runs one investigation end to end. Shared by the CLI, the eval runner and the API."""
 
-import time
-from collections.abc import Callable
+import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from functools import partial
 from typing import Any
 
 import httpx
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel
 
 from investigator.config import Settings
@@ -26,7 +29,12 @@ from investigator.pricing import cost_usd
 from investigator.tools.topology import get_topology
 
 # Called with LangGraph's stream mode ("custom" or "updates") and the chunk, as they happen.
-OnEvent = Callable[[str, Any], None]
+# Async so the API can save each event before the run continues.
+OnEvent = Callable[[str, Any], Awaitable[None]]
+
+
+async def _ignore(mode: str, chunk: Any) -> None:
+    pass
 
 
 class InvestigationResult(BaseModel):
@@ -42,6 +50,10 @@ class InvestigationResult(BaseModel):
     usage: list[LLMCall]
     cost_usd: float | None
     duration_s: float
+
+
+class IncompleteInvestigationError(RuntimeError):
+    """The graph stopped without writing a report."""
 
 
 def build_deps(settings: Settings, client: httpx.AsyncClient) -> Deps:
@@ -60,34 +72,60 @@ async def investigate(
     alert: str,
     fired_at: datetime,
     settings: Settings,
-    on_event: OnEvent = lambda mode, chunk: None,
+    on_event: OnEvent = _ignore,
+    *,
+    thread_id: str | None = None,
+    checkpointer: BaseCheckpointSaver[Any] | None = None,
+    build: Callable[[httpx.AsyncClient], Deps] | None = None,
 ) -> InvestigationResult:
-    started = time.monotonic()
-    started_at = datetime.now(UTC)
-    final: dict[str, Any] = {}
-    async with httpx.AsyncClient(timeout=10) as client:
-        graph = build_graph(build_deps(settings, client))
-        async for mode, chunk in graph.astream(
-            {"alert": alert, "fired_at": fired_at, "started_at": started_at},
-            stream_mode=["custom", "updates", "values"],
-        ):
-            if mode == "values" and isinstance(chunk, dict):
-                final = chunk
-            else:
-                on_event(mode, chunk)
+    """Start the investigation, or continue it from its last checkpoint if it has one.
 
-    usage: list[LLMCall] = final.get("usage", [])
+    With a persistent checkpointer and the same thread_id, calling this again after a crash
+    resumes where the run stopped: finished steps (and finished parallel workers) don't run
+    again. `build` replaces the real models and tools, for tests.
+    """
+    config: RunnableConfig = {"configurable": {"thread_id": thread_id or str(uuid.uuid4())}}
+    async with httpx.AsyncClient(timeout=10) as client:
+        deps = build(client) if build else build_deps(settings, client)
+        graph = build_graph(deps, checkpointer or InMemorySaver())
+        saved = await graph.aget_state(config)
+        if not saved.values:
+            graph_input: dict[str, Any] | None = {
+                "alert": alert,
+                "fired_at": fired_at,
+                "started_at": datetime.now(UTC),
+            }
+        elif saved.next:
+            graph_input = None  # None means "continue from the checkpoint".
+        else:
+            return _result(saved.values)  # It finished before a crash.
+
+        # "sync": each step is saved before the next one starts, so a crash loses no
+        # finished step (a few ms per step, about 5 steps per run).
+        async for mode, chunk in graph.astream(
+            graph_input, config, stream_mode=["custom", "updates"], durability="sync"
+        ):
+            await on_event(mode, chunk)
+        return _result((await graph.aget_state(config)).values)
+
+
+def _result(state: dict[str, Any]) -> InvestigationResult:
+    if state.get("report") is None:
+        raise IncompleteInvestigationError("the investigation ended without a report")
+    usage: list[LLMCall] = state.get("usage", [])
+    started_at: datetime = state["started_at"]
     return InvestigationResult(
-        alert=alert,
-        fired_at=fired_at,
+        alert=state["alert"],
+        fired_at=state["fired_at"],
         started_at=started_at,
-        report=final["report"],
-        hypotheses=final.get("hypotheses", []),
-        findings=final.get("findings", []),
-        evidence_checks=final.get("evidence_checks", []),
-        verdict=final.get("verdict"),
-        judge_rounds=final.get("judge_rounds", 0),
+        report=state["report"],
+        hypotheses=state.get("hypotheses", []),
+        findings=state.get("findings", []),
+        evidence_checks=state.get("evidence_checks", []),
+        verdict=state.get("verdict"),
+        judge_rounds=state.get("judge_rounds", 0),
         usage=usage,
         cost_usd=cost_usd(usage),
-        duration_s=round(time.monotonic() - started, 1),
+        # Wall-clock time since the start, so a resumed run includes the time it was down.
+        duration_s=round((datetime.now(UTC) - started_at).total_seconds(), 1),
     )

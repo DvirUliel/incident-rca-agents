@@ -5,11 +5,15 @@ description = "Multi-agent incident root-cause investigator built with LangGraph
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "fastapi>=0.165",
     "httpx>=0.29.0",
     "langchain-anthropic>=1.9.0",
     "langgraph>=1.2.25",
+    "langgraph-checkpoint-postgres>=3.2",
+    "psycopg[binary,pool]>=3.2",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
+    "uvicorn>=0.55",
 ]
 
 [build-system]
@@ -43,7 +47,7 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
 testpaths = ["tests"]
-markers = ["integration: needs the sandbox Postgres running (docker compose up -d postgres)"]
+markers = ["integration: needs Postgres running (docker compose up -d postgres rca-db)"]
 
 [dependency-groups]
 dev = [

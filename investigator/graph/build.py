@@ -3,6 +3,7 @@
 from functools import partial
 from typing import Any
 
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -16,7 +17,9 @@ from investigator.graph.state import InvestigationState, WorkerInput
 from investigator.graph.workers import WorkerRun
 
 
-def build_graph(deps: Deps) -> CompiledStateGraph[InvestigationState, Any, Any, Any]:
+def build_graph(
+    deps: Deps, checkpointer: BaseCheckpointSaver[Any] | None = None
+) -> CompiledStateGraph[InvestigationState, Any, Any, Any]:
     async def planner(state: InvestigationState) -> dict[str, Any]:
         return await plan(state, deps)
 
@@ -58,4 +61,5 @@ def build_graph(deps: Deps) -> CompiledStateGraph[InvestigationState, Any, Any, 
         ["worker", "reporter"],
     )
     graph.add_edge("reporter", END)
-    return graph.compile()
+    # With a checkpointer the state is saved after every superstep, so a run can resume.
+    return graph.compile(checkpointer=checkpointer)
