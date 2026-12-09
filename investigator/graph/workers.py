@@ -22,7 +22,14 @@ from investigator.config import Settings
 from investigator.graph.llm import usage
 from investigator.graph.prompts import workers as prompts
 from investigator.graph.render import timing_text
-from investigator.graph.state import Finding, FindingSubmission, LLMCall, Task, ToolRecord
+from investigator.graph.state import (
+    Finding,
+    FindingSubmission,
+    LLMCall,
+    Task,
+    ToolRecord,
+    WorkerKind,
+)
 from investigator.graph.toolbox import AgentTool
 from investigator.tools.errors import ToolError
 
@@ -39,9 +46,9 @@ Emit = Callable[[BaseModel], None]
 
 
 class ToolCallEvent(BaseModel):
-    """Streamed to the CLI (and later the UI) while a worker runs."""
+    """Streamed to the CLI and the UI while a worker runs."""
 
-    worker: str
+    worker: WorkerKind
     tool: str
     args: dict[str, Any]
     ok: bool

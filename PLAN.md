@@ -121,8 +121,10 @@ As built (D30): `needs_more` sends the Judge's follow-up tasks straight to the w
 
 ## 6. UI (one page)
 - Left: pick a scenario and inject it, or paste an alert, then "Investigate"
+  - As built (D39): injection goes through a separate lab API (`evals/lab.py`, :8090), never the investigator.
 - Center: live timeline of agent events (each worker in its own lane; tool calls are expandable)
 - Right: final RCA report (markdown) + evidence links
+  - As built (D40): the report is rendered from the typed `RCAReport` (no markdown step); log and metric evidence links to Grafana Explore, and shows whether the Judge verified it.
 - Footer: tokens, cost, duration
 
 ## 7. Evals
@@ -140,7 +142,7 @@ As built (D30): `needs_more` sends the Judge's follow-up tasks straight to the w
 - [x] Phase 2: Agent MVP (3/3 scenarios correct live; see docs/learning/phase-2.md)
 - [x] Phase 3: Judge + evals (10 scenarios: baseline 7/10 → 10/10 after fixes, then 29/30 over 3 repeats; see docs/learning/phase-3.md)
 - [x] Phase 4: API (background runs, SSE from a saved event log, Postgres checkpointing with crash resume verified live; see docs/learning/phase-4.md)
-- [ ] Phase 5: UI
+- [x] Phase 5: UI (lab API, animated agent diagram with replay, tabbed report, typed API client, CI; 4 live runs correct; see docs/learning/phase-5.md)
 - [ ] Phase 6: Polish
 
 ## 8. Phases & time estimate

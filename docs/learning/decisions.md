@@ -247,3 +247,42 @@ Each entry: context, options, decision, why, trade-offs. Newest at the bottom.
 - **Decision:** A separate `rca-db` container (port 55433) for investigations, events and checkpoints. The API takes an alert and an optional `fired_at` only; fault injection stays in the chaos CLI, and how the demo UI injects scenarios is decided in Phase 5.
 - **Why:** A monitoring tool must not depend on the system it monitors, or it goes down during the incident it should explain. Keeping fault injection out of the investigator API keeps the ground-truth boundary (enforced by `test_boundaries.py`) intact.
 - **Trade-off:** One more container (~30MB RAM), and the demo needs a separate way to inject faults.
+
+## D39. The demo injects faults through a separate lab API
+- **Context:** The UI should let you pick a scenario, break the sandbox and investigate, in one window. D38 kept fault injection out of the investigator API, so the ground-truth boundary stays intact.
+- **Options considered:** a `scenario_id` on `POST /investigations` (rejected in D38: the investigator would import the answers); CLI only (no new code, but the demo needs a terminal); a separate lab API.
+- **Decision:** A small FastAPI app in `evals/lab.py` (port 8090): `GET /scenarios`, `GET /status`, `POST /inject`, `POST /reset`. It reuses the eval scenarios (for the alert text and warm-up time) and the chaos `control` module. It never sends ground truth: only the fault's description and the alert. One inject or reset at a time (a lock, 409 when busy), and a second inject needs a reset first. It runs on the host, not in Docker, because `postgres-down` runs `docker compose stop`.
+- **Why `evals/`:** That's where scenarios already live, and the investigator is already forbidden from importing it (`test_boundaries.py`). The UI talks to both APIs; the investigator never knows the lab exists.
+- **Trade-off:** A third process to start for the demo. The lab can stop containers, so it must only listen on localhost; it has no auth and would never be deployed as is. The injected scenario is remembered in memory, so a lab restart forgets it (the services' flags still show).
+
+## D40. UI: React + TypeScript + Vite, types generated from OpenAPI
+- **Context:** One page: lab controls, a live timeline in worker lanes, the report and run totals.
+- **Decision:**
+  - Vite dev server with a proxy (`/api` → :8000, `/lab` → :8090), so the browser sees one origin and neither API needs CORS.
+  - No router, no global store: `useState`/`useReducer`, and the investigation view is rendered with `key={id}` so switching investigations starts from clean state.
+  - Events come in through the browser's `EventSource`. The hook closes the stream itself on the final status, because `EventSource` would otherwise reconnect after the server ends it.
+  - A pure `buildTimeline(events)` folds the event list into lanes, Judge rounds and the report, so the logic is tested without rendering.
+  - TypeScript types are generated with `openapi-typescript` from the FastAPI schemas (`npm run gen:api`); CI fails if they're stale. FastAPI doesn't describe the contents of an SSE stream, so `investigator/api/openapi.py` adds the event models to the schema. Fields with defaults are marked required in response schemas (`json_schema_serialization_defaults_required`), because the server always sends them; schemas sent to Claude are unchanged.
+  - Evidence from Loki and Prometheus links to Grafana Explore with the same query, around the alert time, so a human can check it.
+  - Look: a dark theme lifted off black (warm graphite, ivory text, champagne gold for the primary action and progress), with the colors named once in Tailwind's `@theme` (canvas, surface, ink, muted, line, gold, signal, ok, bad). A system serif for the few display lines (title, alert, root cause), system sans elsewhere, so no font dependency. The run view is an animated agent diagram (D42).
+- **TypeScript 5.9, not 7:** The Vite template now uses TypeScript 7 (the new native compiler), but `openapi-typescript` needs TypeScript 5's compiler API. 5.9 is fully supported by every tool here; move to 7 once the tools do.
+- **Trade-off:** Generated types add a step (and a CI check). Without a formatter in the UI yet, formatting is by hand.
+
+## D41. CI on every pull request
+- **Context:** From Phase 5 changes go through feature branches and pull requests (trunk-based, agreed before Phase 5).
+- **Decision:** `.github/workflows/ci.yml` runs on pull requests and pushes to `main`: Python (ruff, ruff format check, mypy, fast pytest) and UI (generated types up to date, oxlint, typecheck, Vitest, build). No secrets: unit tests use fake models, so CI never calls Claude.
+- **Not in CI (yet):** integration tests (need Postgres; a service container would add them cheaply) and evals (real API, cost money, run by hand; a manual `workflow_dispatch` is planned for Phase 6).
+
+## D42. The run view is an animated agent diagram
+- **Context:** The first version stacked the plan, three worker lanes and the Judge rounds, so a run meant a lot of scrolling, and the multi-agent flow (fan-out, Judge, send-back) was hard to see.
+- **Decision:**
+  - A diagram of the six agents (Planner → Logs / Metrics / Deploy → Judge → Reporter). Dots run along an arrow only while something is handed over (a task until the worker's first tool call, findings while the Judge checks them). When the Judge sends a worker back, a separate amber return arrow appears beside that worker's findings arrow, so the two form a visible loop, and it stays faintly amber afterwards. The Judge box shows its round. The working agent glows.
+  - Below it, one detail panel for the selected agent: its task, numbered tool steps (click for the full arguments), its finding and what the Judge rejected. It follows the busy agent until you click one. When the run is over it shows the Judge, since the report is already beside it.
+  - A moving arrow is labelled with what travels on it (task, findings, sent back, verdict); a live run shows an elapsed clock; when a run you started finishes with a fault still injected, the Lab reminds you to reset.
+  - `buildFlow(timeline)` (pure, tested) derives every agent's and arrow's state from the same events as before, so nothing new is stored.
+  - Replay: a finished run's saved events are played back at a readable pace (`useReplay`); the wait before each event is when its agent looks busy. Pause/Resume and 0.5× / 1× / 2× speed, so a viewer can stop on a verdict. While the Reporter writes, the panel stays on the Judge's verdict (the Reporter has nothing to show yet).
+  - The planner event now includes each worker's task (`tasks`), which the backend already had. Events saved before this have none, so the field defaults to empty.
+  - The report column has tabs (Summary, Timeline, Evidence). Evidence rows are one line each (check, tool, query) and expand to the snippet, the Judge's reason if rejected, and the Grafana link. The page itself never scrolls; only a long tab does.
+  - Plain SVG + CSS, no animation library: SVG `<animateMotion>` for the dots, CSS keyframes for the glow. Both are off with "reduce motion".
+- **Options considered:** Framer Motion (smoother layout transitions, one more dependency), React Flow (zoom/drag node graphs; too much for six fixed nodes). Showing each worker's reasoning text was left out: it would need a new event and prompt-adjacent changes checked by evals.
+- **Trade-off:** The diagram has fixed positions, so a new agent means editing coordinates. On narrow screens it scrolls sideways.

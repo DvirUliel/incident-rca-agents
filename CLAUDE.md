@@ -44,6 +44,10 @@ Python 3.12, uv, LangGraph, langchain-anthropic, FastAPI, Pydantic v2, Postgres,
 - Investigator: API :8000 (docs at /docs), its own Postgres `rca-db` :55433 (D38)
 - Run investigation (CLI, Phase 2): `uv run python -m investigator "<alert>"`
 - API (Phase 4): `uv run uvicorn investigator.api.app:create_app --factory --port 8000` (needs `docker compose up -d rca-db`)
+- Lab API (Phase 5, demo fault injection): `uv run uvicorn evals.lab:create_lab --factory --port 8090`
+- UI (Phase 5): `cd ui && npm install && npm run dev` → http://localhost:5173 (proxies `/api` → :8000, `/lab` → :8090)
+- UI checks: `cd ui && npm run lint && npm run typecheck && npm test && npm run build`
+- Regenerate UI API types after changing API schemas: `cd ui && npm run gen:api`
 - Evals (Phase 3): `uv run python -m evals.runner [--only <scenario>...] [--repeat N] [--label name]` (real API, ~$0.08 and ~4 min per scenario; results in `evals/results/`)
 
 ## Workflow rules
@@ -52,6 +56,7 @@ Python 3.12, uv, LangGraph, langchain-anthropic, FastAPI, Pydantic v2, Postgres,
 - When a phase is done, tick it off in `PLAN.md`, write `docs/learning/phase-N.md`, and give me a short summary: what was built and how to run it.
 - Run tests and lint before saying something is done. If something fails or was skipped, say so.
 - Never commit or push unless I ask.
+- From Phase 5: work on a feature branch and open a pull request; CI (`.github/workflows/ci.yml`) must pass before merging.
 
 ## Code rules
 - **Quality bar: production-style code** that would pass review at a good company. Typed settings per component, typed API contracts (Pydantic request/response models, never `dict[str, Any]` at boundaries), schema changes through migrations, and tests for every component (unit tests with fakes, plus integration tests against real dependencies where it matters).

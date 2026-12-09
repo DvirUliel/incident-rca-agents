@@ -1,0 +1,1211 @@
+{
+  "components": {
+    "schemas": {
+      "CreateInvestigation": {
+        "properties": {
+          "alert": {
+            "examples": [
+              "High 5xx rate on gateway"
+            ],
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Alert",
+            "type": "string"
+          },
+          "fired_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the alert started firing. Defaults to now.",
+            "title": "Fired At"
+          }
+        },
+        "required": [
+          "alert"
+        ],
+        "title": "CreateInvestigation",
+        "type": "object"
+      },
+      "Evidence": {
+        "properties": {
+          "query": {
+            "description": "The exact query or id passed to the tool (LogQL, PromQL or deploy id)",
+            "title": "Query",
+            "type": "string"
+          },
+          "snippet": {
+            "description": "Text copied verbatim from the tool result",
+            "title": "Snippet",
+            "type": "string"
+          },
+          "tool": {
+            "description": "Name of the tool that returned the snippet",
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "query",
+          "snippet"
+        ],
+        "title": "Evidence",
+        "type": "object"
+      },
+      "EvidenceCheck": {
+        "description": "The Judge's deterministic verdict on one evidence item.",
+        "properties": {
+          "evidence": {
+            "$ref": "#/components/schemas/Evidence"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "round": {
+            "title": "Round",
+            "type": "integer"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "worker": {
+            "enum": [
+              "logs",
+              "metrics",
+              "deploy"
+            ],
+            "title": "Worker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "worker",
+          "round",
+          "evidence",
+          "verified",
+          "reason"
+        ],
+        "title": "EvidenceCheck",
+        "type": "object"
+      },
+      "Finding": {
+        "properties": {
+          "calls": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ToolRecord"
+            },
+            "title": "Calls",
+            "type": "array"
+          },
+          "claim": {
+            "default": "",
+            "title": "Claim",
+            "type": "string"
+          },
+          "confidence": {
+            "default": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "evidence": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "round": {
+            "default": 0,
+            "title": "Round",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tool_calls": {
+            "default": 0,
+            "title": "Tool Calls",
+            "type": "integer"
+          },
+          "worker": {
+            "enum": [
+              "logs",
+              "metrics",
+              "deploy"
+            ],
+            "title": "Worker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "worker",
+          "status",
+          "round",
+          "claim",
+          "confidence",
+          "evidence",
+          "error",
+          "tool_calls",
+          "calls"
+        ],
+        "title": "Finding",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Hypothesis": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "description"
+        ],
+        "title": "Hypothesis",
+        "type": "object"
+      },
+      "InvestigationDetail": {
+        "properties": {
+          "alert": {
+            "title": "Alert",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "code_change",
+                  "config_change",
+                  "resource_exhaustion",
+                  "dependency_latency",
+                  "dependency_error",
+                  "infrastructure",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "fired_at": {
+            "format": "date-time",
+            "title": "Fired At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvestigationResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "root_cause_service": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root Cause Service"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "alert",
+          "status",
+          "fired_at",
+          "created_at",
+          "finished_at",
+          "root_cause_service",
+          "category",
+          "confidence",
+          "cost_usd",
+          "started_at",
+          "error",
+          "result"
+        ],
+        "title": "InvestigationDetail",
+        "type": "object"
+      },
+      "InvestigationEvent": {
+        "discriminator": {
+          "mapping": {
+            "judge.verdict": "#/components/schemas/JudgeVerdict",
+            "planner.hypotheses": "#/components/schemas/PlannerDone",
+            "report": "#/components/schemas/ReportWritten",
+            "status": "#/components/schemas/StatusChanged",
+            "worker.finding": "#/components/schemas/WorkerFinding",
+            "worker.tool_call": "#/components/schemas/WorkerToolCall"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/StatusChanged"
+          },
+          {
+            "$ref": "#/components/schemas/PlannerDone"
+          },
+          {
+            "$ref": "#/components/schemas/WorkerToolCall"
+          },
+          {
+            "$ref": "#/components/schemas/WorkerFinding"
+          },
+          {
+            "$ref": "#/components/schemas/JudgeVerdict"
+          },
+          {
+            "$ref": "#/components/schemas/ReportWritten"
+          }
+        ]
+      },
+      "InvestigationResult": {
+        "properties": {
+          "alert": {
+            "title": "Alert",
+            "type": "string"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "duration_s": {
+            "title": "Duration S",
+            "type": "number"
+          },
+          "evidence_checks": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceCheck"
+            },
+            "title": "Evidence Checks",
+            "type": "array"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "fired_at": {
+            "format": "date-time",
+            "title": "Fired At",
+            "type": "string"
+          },
+          "hypotheses": {
+            "items": {
+              "$ref": "#/components/schemas/Hypothesis"
+            },
+            "title": "Hypotheses",
+            "type": "array"
+          },
+          "judge_rounds": {
+            "title": "Judge Rounds",
+            "type": "integer"
+          },
+          "report": {
+            "$ref": "#/components/schemas/RCAReport"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "usage": {
+            "items": {
+              "$ref": "#/components/schemas/LLMCall"
+            },
+            "title": "Usage",
+            "type": "array"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JudgeReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "alert",
+          "fired_at",
+          "started_at",
+          "report",
+          "hypotheses",
+          "findings",
+          "evidence_checks",
+          "verdict",
+          "judge_rounds",
+          "usage",
+          "cost_usd",
+          "duration_s"
+        ],
+        "title": "InvestigationResult",
+        "type": "object"
+      },
+      "InvestigationSummary": {
+        "properties": {
+          "alert": {
+            "title": "Alert",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "code_change",
+                  "config_change",
+                  "resource_exhaustion",
+                  "dependency_latency",
+                  "dependency_error",
+                  "infrastructure",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "fired_at": {
+            "format": "date-time",
+            "title": "Fired At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "root_cause_service": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root Cause Service"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "alert",
+          "status",
+          "fired_at",
+          "created_at",
+          "finished_at",
+          "root_cause_service",
+          "category",
+          "confidence",
+          "cost_usd"
+        ],
+        "title": "InvestigationSummary",
+        "type": "object"
+      },
+      "JudgeReview": {
+        "description": "What the Judge model must return after reading the checked findings.",
+        "properties": {
+          "assessment": {
+            "description": "2-4 sentences for the report writer: what is established by verified evidence, what is not, and which explanations were ruled out",
+            "title": "Assessment",
+            "type": "string"
+          },
+          "decision": {
+            "description": "accept if the verified evidence supports one root cause well enough, or if more digging would not change the answer",
+            "enum": [
+              "accept",
+              "needs_more"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "follow_ups": {
+            "default": [],
+            "description": "Only with needs_more: one concrete check per worker that would settle the open question",
+            "items": {
+              "$ref": "#/components/schemas/Task"
+            },
+            "maxItems": 3,
+            "title": "Follow Ups",
+            "type": "array"
+          }
+        },
+        "required": [
+          "decision",
+          "assessment",
+          "follow_ups"
+        ],
+        "title": "JudgeReview",
+        "type": "object"
+      },
+      "JudgeVerdict": {
+        "properties": {
+          "evidence_checks": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceCheck"
+            },
+            "title": "Evidence Checks",
+            "type": "array"
+          },
+          "type": {
+            "const": "judge.verdict",
+            "default": "judge.verdict",
+            "title": "Type",
+            "type": "string"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/JudgeReview"
+          }
+        },
+        "required": [
+          "type",
+          "verdict",
+          "evidence_checks"
+        ],
+        "title": "JudgeVerdict",
+        "type": "object"
+      },
+      "LLMCall": {
+        "properties": {
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "node": {
+            "title": "Node",
+            "type": "string"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "node",
+          "model",
+          "input_tokens",
+          "output_tokens"
+        ],
+        "title": "LLMCall",
+        "type": "object"
+      },
+      "PlannerDone": {
+        "properties": {
+          "hypotheses": {
+            "items": {
+              "$ref": "#/components/schemas/Hypothesis"
+            },
+            "title": "Hypotheses",
+            "type": "array"
+          },
+          "tasks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Task"
+            },
+            "title": "Tasks",
+            "type": "array"
+          },
+          "type": {
+            "const": "planner.hypotheses",
+            "default": "planner.hypotheses",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "hypotheses",
+          "tasks"
+        ],
+        "title": "PlannerDone",
+        "type": "object"
+      },
+      "RCAReport": {
+        "properties": {
+          "category": {
+            "description": "code_change: a deploy changed code behaviour. config_change: a deploy or rollout changed configuration (timeouts, limits, URLs, flags). resource_exhaustion: a pool, memory or similar limit ran out. dependency_latency / dependency_error: a dependency became slow / started failing. infrastructure: a datastore, host or network is down. unknown: the evidence doesn't say.",
+            "enum": [
+              "code_change",
+              "config_change",
+              "resource_exhaustion",
+              "dependency_latency",
+              "dependency_error",
+              "infrastructure",
+              "unknown"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "evidence": {
+            "description": "The evidence the conclusion rests on",
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "root_cause_service": {
+            "description": "Where the problem starts, named as in the topology: a service (gateway, orders, payments), a datastore (postgres), or an external dependency (payment provider)",
+            "title": "Root Cause Service",
+            "type": "string"
+          },
+          "suggested_fix": {
+            "title": "Suggested Fix",
+            "type": "string"
+          },
+          "summary": {
+            "description": "2-4 sentences a human on-call engineer can act on",
+            "title": "Summary",
+            "type": "string"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineEvent"
+            },
+            "title": "Timeline",
+            "type": "array"
+          }
+        },
+        "required": [
+          "root_cause_service",
+          "category",
+          "summary",
+          "timeline",
+          "evidence",
+          "confidence",
+          "suggested_fix"
+        ],
+        "title": "RCAReport",
+        "type": "object"
+      },
+      "ReportWritten": {
+        "properties": {
+          "report": {
+            "$ref": "#/components/schemas/RCAReport"
+          },
+          "type": {
+            "const": "report",
+            "default": "report",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "report"
+        ],
+        "title": "ReportWritten",
+        "type": "object"
+      },
+      "StatusChanged": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Error"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "type": {
+            "const": "status",
+            "default": "status",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "status",
+          "error"
+        ],
+        "title": "StatusChanged",
+        "type": "object"
+      },
+      "Task": {
+        "properties": {
+          "objective": {
+            "title": "Objective",
+            "type": "string"
+          },
+          "worker": {
+            "enum": [
+              "logs",
+              "metrics",
+              "deploy"
+            ],
+            "title": "Worker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "worker",
+          "objective"
+        ],
+        "title": "Task",
+        "type": "object"
+      },
+      "TimelineEvent": {
+        "properties": {
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "time": {
+            "description": "Timestamp or relative time, as shown in the evidence",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time",
+          "event"
+        ],
+        "title": "TimelineEvent",
+        "type": "object"
+      },
+      "ToolRecord": {
+        "description": "A tool call a worker actually made, so the Judge can re-run exactly what it cited.",
+        "properties": {
+          "args": {
+            "additionalProperties": true,
+            "title": "Args",
+            "type": "object"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "args"
+        ],
+        "title": "ToolRecord",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "WorkerFinding": {
+        "properties": {
+          "finding": {
+            "$ref": "#/components/schemas/Finding"
+          },
+          "type": {
+            "const": "worker.finding",
+            "default": "worker.finding",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "finding"
+        ],
+        "title": "WorkerFinding",
+        "type": "object"
+      },
+      "WorkerToolCall": {
+        "properties": {
+          "args": {
+            "additionalProperties": true,
+            "title": "Args",
+            "type": "object"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "type": {
+            "const": "worker.tool_call",
+            "default": "worker.tool_call",
+            "title": "Type",
+            "type": "string"
+          },
+          "worker": {
+            "enum": [
+              "logs",
+              "metrics",
+              "deploy"
+            ],
+            "title": "Worker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "worker",
+          "tool",
+          "args",
+          "ok"
+        ],
+        "title": "WorkerToolCall",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Incident RCA investigator",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/investigations": {
+      "get": {
+        "operationId": "list_investigations_investigations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InvestigationSummary"
+                  },
+                  "title": "Response List Investigations Investigations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Investigations"
+      },
+      "post": {
+        "operationId": "create_investigation_investigations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInvestigation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvestigationSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Investigation"
+      }
+    },
+    "/investigations/{id}": {
+      "get": {
+        "operationId": "get_investigation_investigations__id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvestigationDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Investigation"
+      }
+    },
+    "/investigations/{id}/events": {
+      "get": {
+        "description": "The timeline so far, then live events until the investigation finishes.\n\nBrowsers reconnect by themselves and send Last-Event-ID, so nothing is sent twice.",
+        "operationId": "stream_events_investigations__id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "last-event-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "properties": {
+                    "data": {
+                      "contentMediaType": "application/json",
+                      "contentSchema": {
+                        "$ref": "#/components/schemas/InvestigationEvent"
+                      }
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream Events"
+      }
+    }
+  }
+}

@@ -180,3 +180,52 @@ Add an entry **before** a library is added to the project.
 - **Alternatives and why not:** `InMemorySaver` (lost on restart, fine for tests), SQLite saver (we already run Postgres), our own snapshots (re-implementing what LangGraph does, worse).
 - **Core concepts / APIs we use:** `AsyncPostgresSaver(pool)`, `await saver.setup()` (creates its tables, safe to call every start), `graph.compile(checkpointer=saver)`, `config={"configurable": {"thread_id": id}}`, resuming with `graph.astream(None, config)`. It serializes state with its own serializer, so our Pydantic models and datetimes in the state survive the round trip.
 - **Docs:** https://langchain-ai.github.io/langgraph/concepts/persistence/
+
+## UI (Phase 5)
+
+### Vite
+- **What it is:** A frontend dev server and build tool. In development it serves source files as native ES modules with instant hot reload; `vite build` bundles the app for production.
+- **Why we use it here:** The plan's UI stack. It's the standard way to start a React app now (Create React App is deprecated), and its dev-server proxy lets the UI call both APIs on one origin, so neither API needs CORS settings.
+- **Alternatives and why not:** Next.js (server rendering and routing we don't need for one page that talks to our own API), Create React App (deprecated), plain esbuild (we'd write the dev server ourselves).
+- **Core concepts / APIs we use:** `vite.config.ts`, `server.proxy` (`/api` → the investigator on :8000, `/lab` → the lab API on :8090), `import.meta.env`, `vite build`.
+- **Docs:** https://vite.dev/guide/
+
+### React + TypeScript
+- **What it is:** React renders the UI from state; TypeScript adds static types to JavaScript.
+- **Why we use it here:** React is in the plan and already familiar. TypeScript keeps the API contract typed on the frontend too, so a renamed backend field is a compile error, not a blank box in the demo.
+- **Alternatives and why not:** Plain JavaScript (no checked API contract), Svelte/Vue (fine, but the plan and my experience are React).
+- **Version note:** TypeScript is pinned to 5.9. The Vite template now ships TypeScript 7 (the native compiler), but `openapi-typescript` still needs TypeScript 5's compiler API (D40).
+- **Core concepts / APIs we use:** function components, `useState`/`useReducer` for the timeline, `useEffect` with a cleanup function to open and close the event stream, custom hooks. No Redux or router: one page, local state.
+- **Docs:** https://react.dev/learn, https://www.typescriptlang.org/docs/
+
+### Tailwind CSS (v4, `@tailwindcss/vite`)
+- **What it is:** Utility classes (`flex`, `gap-2`, `text-sm`) applied directly in markup instead of separate CSS files.
+- **Why we use it here:** In the plan. Fast to build a clean three-column layout without a component library, and v4 needs no config file: one `@import "tailwindcss"` and the Vite plugin.
+- **Alternatives and why not:** A component library like MUI (heavy, and the look is generic), CSS modules (more files for a small UI).
+- **Core concepts / APIs we use:** utility classes, responsive prefixes (`lg:`), `@theme` for a couple of custom colours.
+- **Docs:** https://tailwindcss.com/docs
+
+### openapi-typescript
+- **What it is:** Generates TypeScript types from an OpenAPI schema.
+- **Why we use it here:** FastAPI already produces an OpenAPI schema from our Pydantic models. Generating the TS types from it means `schemas.py` is the single source of truth, and a CI step fails if the committed types are stale.
+- **Alternatives and why not:** Hand-written interfaces (drift silently), a full generated client like orval (more code than three `fetch` calls need).
+- **Core concepts / APIs we use:** `openapi-typescript schema.json -o schema.ts`, then `components["schemas"]["InvestigationDetail"]`.
+- **Docs:** https://openapi-ts.dev/
+
+### Vitest + Testing Library (+ jsdom)
+- **What it is:** Vitest is a test runner that reuses Vite's config; Testing Library renders components and finds elements the way a user would (by role and text); jsdom is a browser DOM in Node.
+- **Why we use it here:** Component and hook tests (timeline grouping, report rendering, the event-stream hook with a fake `EventSource`) without a real browser or backend.
+- **Alternatives and why not:** Jest (needs separate TS/ESM setup that Vitest gets from Vite), Playwright end-to-end tests (valuable later, but slow and needs the whole stack; out of scope now).
+- **Core concepts / APIs we use:** `describe`/`it`/`expect`, `vi.fn()`/`vi.stubGlobal`, `render`, `screen.getByRole`, `userEvent.click`, `@testing-library/jest-dom` matchers like `toBeInTheDocument`.
+- **Docs:** https://vitest.dev/guide/, https://testing-library.com/docs/react-testing-library/intro/
+
+### oxlint
+- **What it is:** A JavaScript/TypeScript linter written in Rust, the UI's equivalent of ruff (and like ruff, many times faster than the tool it replaces).
+- **Why we use it here:** The current Vite React template ships it, and it has the React hooks rules that matter: `rules-of-hooks` and `exhaustive-deps` (missing effect dependencies, the classic source of stale-state bugs). CI runs it on every PR.
+- **Alternatives and why not:** ESLint with typescript-eslint (the long-time standard with the biggest plugin ecosystem, but slower and more config; nothing we need is missing from oxlint), Biome (lint and format in one, but weaker React hooks rules).
+- **Docs:** https://oxc.rs/docs/guide/usage/linter
+
+### GitHub Actions
+- **What it is:** GitHub's CI. A YAML workflow runs jobs on every push or pull request.
+- **Why we use it here:** From Phase 5 every change goes through a PR, and the PR shows whether lint, types, fast tests and the UI build pass before it's merged.
+- **Docs:** https://docs.github.com/en/actions
