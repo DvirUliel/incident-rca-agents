@@ -79,5 +79,11 @@ class ScriptedChatModel(BaseChatModel):
 
 
 def make_settings(**overrides: Any) -> Settings:
-    defaults: dict[str, Any] = {"tool_retry_base_delay_s": 0, "worker_timeout_seconds": 5}
+    defaults: dict[str, Any] = {
+        "tool_retry_base_delay_s": 0,
+        "worker_timeout_seconds": 5,
+        # Tests never send traces, even if the shell exports Langfuse keys.
+        "langfuse_public_key": None,
+        "langfuse_secret_key": None,
+    }
     return Settings(_env_file=None, **(defaults | overrides))

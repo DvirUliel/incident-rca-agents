@@ -27,6 +27,7 @@ from investigator.graph.state import (
 from investigator.graph.toolbox import build_toolbox
 from investigator.pricing import cost_usd
 from investigator.tools.topology import get_topology
+from investigator.tracing import flush_traces, trace_config
 
 # Called with LangGraph's stream mode ("custom" or "updates") and the chunk, as they happen.
 # Async so the API can save each event before the run continues.
@@ -84,7 +85,11 @@ async def investigate(
     resumes where the run stopped: finished steps (and finished parallel workers) don't run
     again. `build` replaces the real models and tools, for tests.
     """
-    config: RunnableConfig = {"configurable": {"thread_id": thread_id or str(uuid.uuid4())}}
+    thread_id = thread_id or str(uuid.uuid4())
+    config: RunnableConfig = {
+        **trace_config(settings, thread_id),
+        "configurable": {"thread_id": thread_id},
+    }
     async with httpx.AsyncClient(timeout=10) as client:
         deps = build(client) if build else build_deps(settings, client)
         graph = build_graph(deps, checkpointer or InMemorySaver())
@@ -102,10 +107,13 @@ async def investigate(
 
         # "sync": each step is saved before the next one starts, so a crash loses no
         # finished step (a few ms per step, about 5 steps per run).
-        async for mode, chunk in graph.astream(
-            graph_input, config, stream_mode=["custom", "updates"], durability="sync"
-        ):
-            await on_event(mode, chunk)
+        try:
+            async for mode, chunk in graph.astream(
+                graph_input, config, stream_mode=["custom", "updates"], durability="sync"
+            ):
+                await on_event(mode, chunk)
+        finally:
+            await flush_traces(settings)
         return _result((await graph.aget_state(config)).values)
 
 

@@ -1,5 +1,5 @@
-# Runs on every pull request and on main. No secrets: unit tests use fake models (no Claude
-# calls), and integration tests and evals stay manual.
+# Runs on every pull request and on main. No secrets: tests use fake models (no Claude calls).
+# Integration tests get the same two Postgres databases as docker compose; evals stay manual.
 name: CI
 
 on:
@@ -17,6 +17,21 @@ concurrency:
 jobs:
   python:
     runs-on: ubuntu-latest
+    # Same images, users and ports as docker-compose.yml, so the tests' connection strings work
+    # unchanged: the sandbox's Postgres (orders tests) and the investigator's own rca-db.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: rca, POSTGRES_PASSWORD: rca, POSTGRES_DB: rca }
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rca" --health-interval 2s --health-timeout 5s --health-retries 20
+      rca-db:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: rca, POSTGRES_PASSWORD: rca, POSTGRES_DB: rca }
+        ports: ["55433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rca" --health-interval 2s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -27,8 +42,8 @@ jobs:
         run: uv run ruff check . && uv run ruff format --check .
       - name: Types
         run: uv run mypy investigator sandbox tests evals
-      - name: Tests (fast)
-        run: uv run pytest -m "not integration"
+      - name: Tests (unit + integration)
+        run: uv run pytest
 
   ui:
     runs-on: ubuntu-latest

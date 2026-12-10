@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     # Hard limit for one investigation, follow-up rounds included (a normal one takes ~1 min).
     investigation_timeout_seconds: float = Field(default=600.0, gt=0)
 
+    # Tracing to Langfuse (D43). Off unless both keys are set, so tests and CI never send data.
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+
     log_level: str = "INFO"
 
 
