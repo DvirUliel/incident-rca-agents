@@ -1,0 +1,19 @@
+--- a/payments_service/main.py
++++ b/payments_service/main.py
+@@ -26,6 +26,12 @@ provider_errors_total = Counter(
+     "payment_provider_errors_total", "Charges the external payment provider rejected with an error"
+ )
+ 
++charge_amount = Histogram(
++    "payment_charge_amount",
++    "Amount per authorized charge",
++    buckets=(5, 10, 25, 50, 100, 250, 500),
++)
++
+ app = create_app("payments", settings)
+ 
+@@ -62,6 +68,7 @@ async def charge(request: ChargeRequest) -> ChargeResponse:
+     charge_id = f"ch_{uuid4().hex[:12]}"
++    charge_amount.observe(request.amount)
+     logger.info(
+         "charge authorized",

@@ -1,0 +1,10 @@
+--- a/deploy/orders.env
++++ b/deploy/orders.env
+@@ -1,5 +1,6 @@
+ SERVICE_VERSION=3.8.2
+ DATABASE_URL=postgresql://orders:***@postgres:5432/orders
+ PAYMENTS_URL=http://payments:8000
+-PAYMENTS_TIMEOUT_S=2.0
++# Don't hold DB-backed requests open while payments is slow.
++PAYMENTS_TIMEOUT_S=0.08
+ LOG_LEVEL=INFO

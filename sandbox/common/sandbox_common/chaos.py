@@ -21,6 +21,18 @@ class ChaosState(BaseModel):
     leak_kb_per_order: int = Field(default=0, ge=0)
     # gateway: a bad config rollout overrides the timeout to orders (0 = use the setting)
     orders_timeout_ms: int = Field(default=0, ge=0)
+    # gateway: release 2.5.0 rejects checkouts without a currency (older clients never send one)
+    require_currency: bool = False
+    # gateway: a bad config rollout sends order lookups to a path orders doesn't serve
+    orders_lookup_prefix: str = ""
+    # orders: release 3.10.0 runs an extra slow "related orders" query on every lookup
+    lookup_slow_ms: int = Field(default=0, ge=0)
+    # orders: a bad config rollout overrides the timeout to payments (0 = use the setting)
+    payments_timeout_ms: int = Field(default=0, ge=0)
+    # payments: release 1.3.3 sends the wrong API key, so the provider rejects every charge
+    provider_auth_error: bool = False
+    # payments: release 1.5.0 scores each charge for fraud with CPU-bound code on the event loop
+    fraud_check_ms: int = Field(default=0, ge=0)
 
 
 class ChaosUpdate(BaseModel):
@@ -31,6 +43,12 @@ class ChaosUpdate(BaseModel):
     slow_query_ms: int | None = Field(default=None, ge=0)
     leak_kb_per_order: int | None = Field(default=None, ge=0)
     orders_timeout_ms: int | None = Field(default=None, ge=0)
+    require_currency: bool | None = None
+    orders_lookup_prefix: str | None = None
+    lookup_slow_ms: int | None = Field(default=None, ge=0)
+    payments_timeout_ms: int | None = Field(default=None, ge=0)
+    provider_auth_error: bool | None = None
+    fraud_check_ms: int | None = Field(default=None, ge=0)
 
 
 class ReleaseUpdate(BaseModel):

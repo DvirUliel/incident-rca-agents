@@ -6,6 +6,9 @@ from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
+# Which investigation design runs (D44). Only "full" is the product; the other two exist so
+# the comparison study can measure what the Planner, the specialists and the Judge add.
+Pipeline = Literal["full", "no_judge", "single_agent"]
 
 
 class Settings(BaseSettings):
@@ -37,6 +40,8 @@ class Settings(BaseSettings):
     deploy_diffs_dir: Path = Path("sandbox/deploys/diffs")
     # The architecture an on-call engineer would know: who calls whom.
     topology_path: Path = Path("sandbox/topology.json")
+
+    pipeline: Pipeline = "full"
 
     # Follow-up rounds the Judge may request before the report is written anyway.
     judge_max_iterations: int = Field(default=2, ge=0, le=5)

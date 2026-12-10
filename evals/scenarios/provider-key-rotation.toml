@@ -1,0 +1,9 @@
+fault = "provider-key-rotation"
+split = "held_out"
+alert = "Successful payment charges dropped to zero"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["payments"]
+categories = ["config_change"]
+mechanism = "payments release 1.3.3 rotated the payment provider API key to a key the provider doesn't accept, so the provider rejects every charge with 401 and all checkouts fail"

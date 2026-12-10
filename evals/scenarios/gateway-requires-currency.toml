@@ -1,0 +1,9 @@
+fault = "gateway-requires-currency"
+split = "held_out"
+alert = "Successful checkouts on gateway down about 30%, with no rise in 5xx errors"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["gateway"]
+categories = ["code_change"]
+mechanism = "gateway release 2.5.0 made currency required on checkout, but older mobile clients (about 30% of traffic) never send one, so their checkouts are rejected with 422 at the gateway"

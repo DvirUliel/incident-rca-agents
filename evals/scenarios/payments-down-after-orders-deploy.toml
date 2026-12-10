@@ -1,0 +1,10 @@
+# Red herring: orders 3.8.1 (an asyncpg version bump) lands just before payments goes down.
+fault = "payments-down-after-orders-deploy"
+split = "held_out"
+alert = "High 5xx error rate on orders POST /orders"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["payments"]
+categories = ["infrastructure"]
+mechanism = "the payments service is down (its container stopped), so orders can't connect to it and returns 502 for every order; the orders 3.8.1 dependency bump is unrelated"

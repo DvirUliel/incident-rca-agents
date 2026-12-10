@@ -65,24 +65,35 @@ class WorkerRun:
     settings: Settings
     round: int = 0
     emit: Emit = lambda _: None
+    # Overrides of the per-worker limits in settings (the single agent gets all three workers').
+    max_tool_calls: int | None = None
+    timeout_s: float | None = None
     llm_calls: list[LLMCall] = field(default_factory=list)
     tool_calls: int = 0
     # Successful calls only: they are what evidence may cite.
     calls: list[ToolRecord] = field(default_factory=list)
 
+    @property
+    def budget(self) -> int:
+        return self.max_tool_calls or self.settings.worker_max_tool_calls
+
+    @property
+    def timeout(self) -> float:
+        return self.timeout_s or self.settings.worker_timeout_seconds
+
     async def run(self) -> Finding:
         try:
-            async with asyncio.timeout(self.settings.worker_timeout_seconds):
+            async with asyncio.timeout(self.timeout):
                 return await self._loop()
         except TimeoutError:
-            return self._failed(f"timed out after {self.settings.worker_timeout_seconds:g}s")
+            return self._failed(f"timed out after {self.timeout:g}s")
         except Exception as exc:
             # One broken worker must not take down the investigation.
             logger.exception("worker %s failed", self.task.worker)
             return self._failed(f"{type(exc).__name__}: {exc}")
 
     async def _loop(self) -> Finding:
-        budget = self.settings.worker_max_tool_calls
+        budget = self.budget
         with_tools = self.model.bind_tools([t.spec() for t in self.tools] + [SUBMIT_TOOL])
         submit_only = self.model.bind_tools([SUBMIT_TOOL])
         messages: list[BaseMessage] = [
@@ -129,7 +140,7 @@ class WorkerRun:
         return self._failed("never submitted a finding")
 
     async def _call_tool(self, call: ToolCall) -> ToolMessage:
-        if self.tool_calls >= self.settings.worker_max_tool_calls:
+        if self.tool_calls >= self.budget:
             # Every tool call needs an answer, even the ones we refuse to run.
             return _tool_message(call, "Tool budget used up; this call was not run.", ok=False)
         self.tool_calls += 1

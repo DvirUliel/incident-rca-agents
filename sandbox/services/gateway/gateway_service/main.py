@@ -2,7 +2,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sandbox_common.app import create_app
 from sandbox_common.chaos import chaos
@@ -36,6 +36,10 @@ class CheckoutRequest(BaseModel):
 
 @app.post("/checkout")
 async def checkout(body: CheckoutRequest, request: Request) -> Response:
+    if chaos.state.require_currency and body.currency is None:
+        # Release 2.5.0 behaviour: the edge now insists on a currency, but older mobile clients
+        # never send one, so their checkouts are refused before reaching orders.
+        raise HTTPException(status_code=422, detail="currency is required")
     upstream = await call_downstream(
         request.app.state.http,
         "orders",
@@ -53,7 +57,7 @@ async def get_order(order_id: int, request: Request) -> Response:
         request.app.state.http,
         "orders",
         "GET",
-        f"{settings.orders_url}/orders/{order_id}",
+        f"{settings.orders_url}{chaos.state.orders_lookup_prefix}/orders/{order_id}",
         timeout_s=orders_timeout_s(),
     )
     return _proxy(upstream)

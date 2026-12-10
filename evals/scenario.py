@@ -6,6 +6,7 @@ this package (tests/investigator/test_boundaries.py checks it).
 
 import tomllib
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -23,9 +24,15 @@ class GroundTruth(BaseModel):
     mechanism: str
 
 
+# tuned: used while improving the prompts. held_out: written before any agent ran on it and
+# never used for tuning, so its score is the honest one (D46).
+Split = Literal["tuned", "held_out"]
+
+
 class EvalScenario(BaseModel):
     name: str
     fault: str  # a chaos scenario name
+    split: Split = "tuned"
     alert: str
     warmup_seconds: int = Field(gt=0)
     ground_truth: GroundTruth

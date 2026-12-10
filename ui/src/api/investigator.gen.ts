@@ -112,7 +112,7 @@ export interface components {
              * Worker
              * @enum {string}
              */
-            worker: "logs" | "metrics" | "deploy";
+            worker: "logs" | "metrics" | "deploy" | "generalist";
         };
         /** Finding */
         Finding: {
@@ -157,7 +157,7 @@ export interface components {
              * Worker
              * @enum {string}
              */
-            worker: "logs" | "metrics" | "deploy";
+            worker: "logs" | "metrics" | "deploy" | "generalist";
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -403,7 +403,7 @@ export interface components {
              * Worker
              * @enum {string}
              */
-            worker: "logs" | "metrics" | "deploy";
+            worker: "logs" | "metrics" | "deploy" | "generalist";
         };
         /** TimelineEvent */
         TimelineEvent: {
@@ -468,7 +468,7 @@ export interface components {
              * Worker
              * @enum {string}
              */
-            worker: "logs" | "metrics" | "deploy";
+            worker: "logs" | "metrics" | "deploy" | "generalist";
         };
     };
     responses: never;

@@ -19,7 +19,9 @@ export type JudgeReview = Schemas['JudgeReview']
 export type LLMCall = Schemas['LLMCall']
 
 export type Status = InvestigationSummary['status']
-export type WorkerKind = Finding['worker']
+// The specialists the diagram draws. The API also knows a 'generalist', the single agent of
+// the comparison study, which only runs from the eval runner and never through the UI.
+export type WorkerKind = Exclude<Finding['worker'], 'generalist'>
 export type EventType = InvestigationEvent['type']
 
 /** An event plus the id the server saved it under (the SSE id). */
@@ -30,3 +32,7 @@ export type LabStatus = LabApi['schemas']['LabStatus']
 
 export const FINISHED: ReadonlySet<Status> = new Set(['succeeded', 'failed'])
 export const WORKERS: readonly WorkerKind[] = ['logs', 'metrics', 'deploy']
+
+export function isSpecialist(worker: Finding['worker']): worker is WorkerKind {
+  return worker !== 'generalist'
+}

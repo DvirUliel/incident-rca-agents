@@ -49,6 +49,7 @@ Python 3.12, uv, LangGraph, langchain-anthropic, FastAPI, Pydantic v2, Postgres,
 - UI checks: `cd ui && npm run lint && npm run typecheck && npm test && npm run build`
 - Regenerate UI API types after changing API schemas: `cd ui && npm run gen:api`
 - Evals (Phase 3): `uv run python -m evals.runner [--only <scenario>...] [--repeat N] [--label name]` (real API, ~$0.08 and ~4 min per scenario; results in `evals/results/`)
+- Comparison study (Phase 7): add `--setups full no_judge single_agent` (all setups run against one injected incident); `--split tuned|held_out` picks a scenario set (D46)
 
 ## Workflow rules
 - Work one phase at a time, in the order in `PLAN.md`. Don't start the next phase until I confirm the current one works.

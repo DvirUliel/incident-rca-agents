@@ -2,9 +2,12 @@
 
 uv run python -m evals.runner                       # all scenarios once
 uv run python -m evals.runner --only postgres-down  # a subset
+uv run python -m evals.runner --split held_out      # only the held-out test set
 uv run python -m evals.runner --repeat 3 --label baseline
+uv run python -m evals.runner --setups full no_judge single_agent --label compare
 
-Each scenario: reset -> cooldown -> inject -> warmup -> investigate -> reset -> score.
+Each scenario: reset -> cooldown -> inject -> warmup -> investigate (every setup at once,
+same alert time) -> check evidence -> reset -> score.
 Calls the real Claude API (about $0.06 per scenario). Results go to evals/results/.
 """
 
@@ -15,14 +18,16 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import get_args
 
 from langchain_core.language_models import BaseChatModel
 from sandbox_chaos import control
 
+from evals.audit import audit_evidence
 from evals.report import EvalReport, EvalRun, to_markdown
-from evals.scenario import EvalScenario, load_scenarios
+from evals.scenario import EvalScenario, Split, load_scenarios
 from evals.scoring import grade_explanation, score
-from investigator.config import Settings, get_settings
+from investigator.config import Pipeline, Settings, get_settings
 from investigator.graph.llm import MissingApiKeyError, chat_model
 from investigator.pricing import cost_usd
 from investigator.run import investigate
@@ -48,11 +53,20 @@ RECORDED_SETTINGS = {
 async def run_scenario(
     scenario: EvalScenario,
     attempt: int,
+    setups: list[Pipeline],
     settings: Settings,
     grader: BaseChatModel | None,
     cooldown_s: int,
-) -> EvalRun:
-    run = EvalRun(scenario=scenario.name, attempt=attempt)
+) -> list[EvalRun]:
+    """One injected incident, investigated by every setup at once.
+
+    Running the setups side by side on the same fault and alert time means they see the same
+    evidence, so differences come from the design, not from a different incident.
+    """
+    runs = [
+        EvalRun(scenario=scenario.name, attempt=attempt, setup=setup, split=scenario.split)
+        for setup in setups
+    ]
     # Reset before as well as after: a crashed earlier run may have left a fault behind.
     await asyncio.to_thread(control.reset)
     # Let rates and logs from the previous incident age out of short query windows.
@@ -62,15 +76,31 @@ async def run_scenario(
     fired_at = datetime.now(UTC) + timedelta(seconds=ALERT_DELAY_S)
     try:
         await asyncio.sleep(scenario.warmup_seconds)
-        run.result = await investigate(scenario.alert, fired_at, settings)
-    except Exception as exc:
-        # One broken run is recorded as an error; the rest of the eval goes on.
-        logger.exception("scenario %s failed", scenario.name)
-        run.error = f"{type(exc).__name__}: {exc}"
-        return run
+        await asyncio.gather(*(_investigate(run, scenario, fired_at, settings) for run in runs))
     finally:
         await asyncio.to_thread(control.reset)
+    for run in runs:
+        await _score(run, scenario, grader)
+    return runs
 
+
+async def _investigate(
+    run: EvalRun, scenario: EvalScenario, fired_at: datetime, settings: Settings
+) -> None:
+    setup_settings = settings.model_copy(update={"pipeline": run.setup})
+    try:
+        run.result = await investigate(scenario.alert, fired_at, setup_settings)
+        # Checked while the fault is still injected, like the Judge does during a run.
+        run.checks = await audit_evidence(run.result, setup_settings)
+    except Exception as exc:
+        # One broken run is recorded as an error; the rest of the eval goes on.
+        logger.exception("scenario %s (%s) failed", scenario.name, run.setup)
+        run.error = f"{type(exc).__name__}: {exc}"
+
+
+async def _score(run: EvalRun, scenario: EvalScenario, grader: BaseChatModel | None) -> None:
+    if run.result is None:
+        return
     grade = None
     if grader is not None:
         try:
@@ -78,8 +108,7 @@ async def run_scenario(
             run.grading_cost_usd = cost_usd([call])
         except Exception:
             logger.exception("grading %s failed", scenario.name)
-    run.score = score(run.result, scenario.ground_truth, grade)
-    return run
+    run.score = score(run.result, scenario.ground_truth, grade, run.checks)
 
 
 async def run_all(
@@ -95,12 +124,17 @@ async def run_all(
         runs=[],
     )
     total = len(scenarios) * args.repeat
+    done = 0
     for attempt in range(1, args.repeat + 1):
         for scenario in scenarios:
-            print(f"[{len(report.runs) + 1}/{total}] {scenario.name} ...", flush=True)
-            run = await run_scenario(scenario, attempt, settings, grader, args.cooldown)
-            report.runs.append(run)
-            print(f"    {_one_line(run)}", flush=True)
+            done += 1
+            print(f"[{done}/{total}] {scenario.name} ...", flush=True)
+            runs = await run_scenario(
+                scenario, attempt, args.setups, settings, grader, args.cooldown
+            )
+            report.runs.extend(runs)
+            for run in runs:
+                print(f"    {run.setup}: {_one_line(run)}", flush=True)
     return report
 
 
@@ -136,9 +170,17 @@ def save(report: EvalReport) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Score the investigator on the scenarios.")
     parser.add_argument("--only", nargs="+", metavar="SCENARIO", help="run only these")
+    parser.add_argument("--split", choices=get_args(Split), help="run only this split (D46)")
     parser.add_argument("--repeat", type=int, default=1, help="runs per scenario")
     parser.add_argument("--cooldown", type=int, default=90, help="seconds healthy before inject")
     parser.add_argument("--label", default="run", help="name for the results files")
+    parser.add_argument(
+        "--setups",
+        nargs="+",
+        choices=get_args(Pipeline),
+        default=["full"],
+        help="designs to compare on each injected incident (D44)",
+    )
     parser.add_argument("--no-grade", action="store_true", help="skip the LLM explanation grader")
     args = parser.parse_args()
 
@@ -150,6 +192,8 @@ def main() -> None:
         if unknown:
             sys.exit(f"unknown scenarios: {', '.join(sorted(unknown))}")
         scenarios = [s for s in scenarios if s.name in args.only]
+    if args.split:
+        scenarios = [s for s in scenarios if s.split == args.split]
 
     try:
         report = asyncio.run(run_all(scenarios, args, settings))

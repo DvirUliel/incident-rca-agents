@@ -80,7 +80,8 @@
             "enum": [
               "logs",
               "metrics",
-              "deploy"
+              "deploy",
+              "generalist"
             ],
             "title": "Worker",
             "type": "string"
@@ -157,7 +158,8 @@
             "enum": [
               "logs",
               "metrics",
-              "deploy"
+              "deploy",
+              "generalist"
             ],
             "title": "Worker",
             "type": "string"
@@ -850,7 +852,8 @@
             "enum": [
               "logs",
               "metrics",
-              "deploy"
+              "deploy",
+              "generalist"
             ],
             "title": "Worker",
             "type": "string"
@@ -986,7 +989,8 @@
             "enum": [
               "logs",
               "metrics",
-              "deploy"
+              "deploy",
+              "generalist"
             ],
             "title": "Worker",
             "type": "string"

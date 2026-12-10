@@ -144,6 +144,16 @@ As built (D30): `needs_more` sends the Judge's follow-up tasks straight to the w
 - [x] Phase 4: API (background runs, SSE from a saved event log, Postgres checkpointing with crash resume verified live; see docs/learning/phase-4.md)
 - [x] Phase 5: UI (lab API, animated agent diagram with replay, tabbed report, typed API client, CI; 4 live runs correct; see docs/learning/phase-5.md)
 - [x] Phase 6: Polish (Langfuse tracing, integration tests in CI, README with results and a deployment write-up; more scenarios and a public deploy skipped by choice; see docs/learning/phase-6.md)
+- [ ] Phase 7: Comparison study (does the design earn its cost?)
+  - Setups on the same injected incident: A full (Planner, 3 workers, Judge with evidence check, Reporter), B no Judge (findings go straight to the Reporter), C single agent (one Sonnet agent with all tools, same tool-call budget).
+  - 10 new held-out scenarios (D46), each with a different alert (order lookup errors/latency, traffic drop, service down, DB pool wait...), not only checkout 5xx. Written before any agent ran on them.
+  - Prompts frozen (tagged commit) before any held-out run; any later prompt change is reported and makes those numbers a training score.
+  - One injection per scenario, all setups run against it with the same alert time.
+  - Budget: $10 API credits in total. Pilot ~$0.5, 20 scenarios x 3 setups ~$4, second held-out repeat ~$2, the rest kept for overruns.
+  - Output: per-setup accuracy, explanation, cost, time and rejected evidence, split into tuned vs held-out; a write-up with the honest limits (small n).
+- [ ] Phase 8: Public replay demo ($0 hosting)
+  - UI + API deployed on free tiers, serving recorded runs and the study's results; no LLM calls and no API key in the deployment.
+  - The lab API and live investigations stay local. CI/CD from main.
 
 ## 8. Phases & time estimate
 

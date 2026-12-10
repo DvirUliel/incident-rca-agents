@@ -10,7 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field
 # generated types) mark them required. Input schemas, like the ones sent to Claude, don't change.
 OUTPUT_DEFAULTS_REQUIRED = ConfigDict(json_schema_serialization_defaults_required=True)
 
-WorkerKind = Literal["logs", "metrics", "deploy"]
+# "generalist" is the single agent of the comparison study (D44): one agent with every tool.
+WorkerKind = Literal["logs", "metrics", "deploy", "generalist"]
+# The specialists the Planner assigns work to.
 WORKER_KINDS: tuple[WorkerKind, ...] = ("logs", "metrics", "deploy")
 
 RootCauseCategory = Literal[

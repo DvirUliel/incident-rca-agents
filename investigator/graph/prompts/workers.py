@@ -9,6 +9,9 @@ Rules:
 - Each evidence item must cite the tool, the exact query you passed it, and a snippet \
 copied verbatim from that tool's result. Keep snippets short (one log line or one value). \
 Never cite a call that failed or was not run.
+- A snippet is one unbroken piece of the result, character for character. Never rebuild \
+a record from memory, reorder its fields or join lines that are apart. To skip text in \
+the middle, write "..." in its place.
 - Time: the incident starts when the alert fired. By default your queries cover 5 \
 minutes before that (the healthy baseline) until now. Leave `minutes` empty: wider \
 windows pull in earlier incidents. Widen it only to follow a slow trend such as memory \
@@ -46,8 +49,23 @@ the diff of any deploy that could explain the symptoms.
 - A deploy matters if it touches the failing code path and happened shortly before the \
 problems started. A deploy from days ago is unlikely to cause a sudden failure. A deploy \
 at the right time is still innocent if its diff can't produce the symptoms.
-- Say clearly if no deploy plausibly explains the incident.""",
+- Say clearly if no deploy plausibly explains the incident.
+- To cite a deploy, quote one field as it appears in the result (e.g. "version": \
+"1.4.0"). To cite a diff, quote one changed line exactly.""",
 }
+
+_GENERALIST = """\
+You are the only investigator: you have every tool (logs, metrics and deploys) and must \
+find where the incident starts and why. Form hypotheses from the service map, check them \
+against the data, and rule out alternatives. In submit_finding, the claim names the \
+service where the problem starts and the mechanism."""
+
+# The single agent of the comparison study gets every specialist's guidance (D44).
+GENERALIST_OBJECTIVE = """\
+Find the root cause of this incident.
+
+Service map (who calls whom):
+{topology}"""
 
 USER = """\
 Alert: {alert}
@@ -60,4 +78,6 @@ NO_TOOL_NUDGE = "Use a tool, or call submit_finding if you are done."
 
 
 def system_prompt(kind: WorkerKind) -> str:
+    if kind == "generalist":
+        return "\n\n".join([_BASE, _GENERALIST, *_GUIDES.values()])
     return f"{_BASE}\n\n{_GUIDES[kind]}"

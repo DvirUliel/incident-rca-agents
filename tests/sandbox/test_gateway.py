@@ -104,3 +104,23 @@ def test_bad_config_overrides_the_orders_timeout(client: TestClient, orders: Fak
 
     timeouts = [r.extensions["timeout"]["read"] for r in orders.received]
     assert timeouts == [5.0, 0.1]
+
+
+def test_release_2_5_0_rejects_checkouts_without_currency(
+    client: TestClient, orders: FakeOrders
+) -> None:
+    chaos.update(ChaosUpdate(require_currency=True))
+
+    without = client.post("/checkout", json=CHECKOUT)
+    with_currency = client.post("/checkout", json={**CHECKOUT, "currency": "EUR"})
+
+    assert without.status_code == 422
+    assert with_currency.status_code == 201
+    assert len(orders.received) == 1
+
+
+def test_bad_config_changes_the_lookup_path(client: TestClient, orders: FakeOrders) -> None:
+    chaos.update(ChaosUpdate(orders_lookup_prefix="/v2"))
+    client.get("/orders/7")
+
+    assert orders.received[0].url.path == "/v2/orders/7"

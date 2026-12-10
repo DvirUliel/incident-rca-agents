@@ -1,0 +1,30 @@
+--- a/orders_service/main.py
++++ b/orders_service/main.py
+@@ -132,6 +132,8 @@ async def get_order(order_id: int, request: Request) -> Order:
+             "SELECT id, customer_id, amount, currency, status, charge_id FROM orders WHERE id = $1",
+             order_id,
+         )
++        if row is not None:
++            await related_orders(conn, row["customer_id"])
+     if row is None:
+         raise HTTPException(status_code=404, detail="order not found")
+@@ -170,6 +172,20 @@ async def customer_history(conn: asyncpg.Connection, customer_id: str) -> int:
+     return count
+ 
+ 
++async def related_orders(conn: asyncpg.Connection, customer_id: str) -> int:
++    """Count the customer's other orders to show next to the one looked up."""
++    start = perf_counter()
++    count: int = await conn.fetchval(
++        "SELECT count(*) FROM orders WHERE customer_id = $1", customer_id
++    )
++    duration = perf_counter() - start
++    if duration > settings.slow_query_threshold_s:
++        logger.warning(
++            "slow query",
++            extra={"query": "related_orders", "duration_ms": round(duration * 1000)},
++        )
++    return count
++
++
+ async def set_status(

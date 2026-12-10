@@ -8,9 +8,10 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
+from evals.audit import unsupported_in_report
 from evals.scenario import GroundTruth
 from investigator.graph.llm import structured
-from investigator.graph.state import LLMCall, RCAReport
+from investigator.graph.state import EvidenceCheck, LLMCall, RCAReport
 from investigator.run import InvestigationResult
 
 GRADER_SYSTEM = """\
@@ -39,8 +40,14 @@ class Score(BaseModel):
     category_correct: bool
     explanation_correct: bool | None  # None when grading was skipped or failed
     explanation_reason: str
+    # Every evidence item the agents cited, checked by re-running its query (in-run by the
+    # Judge, or afterwards for setups without one).
     evidence_total: int
     evidence_rejected: int
+    # Evidence in the final report that no verified check backs (D44). Defaults keep results
+    # saved before the comparison study loadable.
+    report_evidence_total: int = 0
+    report_evidence_unsupported: int = 0
     judge_rounds: int
     cost_usd: float | None
     duration_s: float
@@ -75,15 +82,23 @@ async def grade_explanation(
     return await structured(model, ExplanationGrade, messages, "grader")
 
 
-def score(result: InvestigationResult, truth: GroundTruth, grade: ExplanationGrade | None) -> Score:
+def score(
+    result: InvestigationResult,
+    truth: GroundTruth,
+    grade: ExplanationGrade | None,
+    checks: list[EvidenceCheck] | None = None,
+) -> Score:
+    checks = result.evidence_checks if checks is None else checks
     service_ok, category_ok = match(result.report, truth)
     return Score(
         service_correct=service_ok,
         category_correct=category_ok,
         explanation_correct=grade.correct if grade else None,
         explanation_reason=grade.reason if grade else "not graded",
-        evidence_total=len(result.evidence_checks),
-        evidence_rejected=sum(not c.verified for c in result.evidence_checks),
+        evidence_total=len(checks),
+        evidence_rejected=sum(not c.verified for c in checks),
+        report_evidence_total=len(result.report.evidence),
+        report_evidence_unsupported=unsupported_in_report(result.report, checks),
         judge_rounds=result.judge_rounds,
         cost_usd=result.cost_usd,
         duration_s=result.duration_s,

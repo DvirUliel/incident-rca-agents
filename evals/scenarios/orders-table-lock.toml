@@ -1,0 +1,9 @@
+fault = "orders-table-lock"
+split = "held_out"
+alert = "orders DB connection pool saturated: all 5 connections in use for over a minute"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["postgres", "orders database"]
+categories = ["infrastructure", "resource_exhaustion"]
+mechanism = "a long-running session in Postgres holds a lock on the orders table, so orders' INSERTs wait on the lock while holding their connections, the 5-connection pool runs out and requests fail with 503 or time out"

@@ -26,6 +26,8 @@ class Scenario:
     deploy: Deploy | None = None
     # Compose services to stop, for infrastructure failures (reset starts them again).
     stop: list[str] = field(default_factory=list)
+    # SQL that a "maintenance job" runs in the background on the orders database (reset ends it).
+    db_job: str | None = None
 
 
 def _chaos(service: str, **flags: Any) -> AdminCall:
@@ -36,8 +38,77 @@ def _release(service: str, version: str) -> AdminCall:
     return AdminCall(service, "/admin/release", {"version": version})
 
 
+def _deploy(service: str, version: str, author: str, message: str) -> Deploy:
+    return Deploy(service, version, author, message, f"{service}-{version}.diff")
+
+
 SLOW_PROVIDER = _chaos("payments", provider_latency_ms=2500)
 SLOW_QUERY = _chaos("orders", slow_query_ms=1500)
+
+
+# Held-out scenarios (D46): written before any agent ran on them, and never used for tuning.
+HELD_OUT = [
+    Scenario(
+        name="orders-down",
+        description="the orders container stops; the gateway can't reach it",
+        stop=["orders"],
+    ),
+    Scenario(
+        name="payments-down-after-orders-deploy",
+        description="red herring: a harmless orders dependency bump lands, then payments stops",
+        calls=[_release("orders", "3.8.1")],
+        deploy=_deploy("orders", "3.8.1", "noam.r", "Bump asyncpg to 0.30.0"),
+        stop=["payments"],
+    ),
+    Scenario(
+        name="slow-order-lookups",
+        description="orders 3.10.0 adds a slow related-orders query to every order lookup",
+        calls=[_release("orders", "3.10.0"), _chaos("orders", lookup_slow_ms=1200)],
+        deploy=_deploy("orders", "3.10.0", "dana.b", "Show related orders on order lookup"),
+    ),
+    Scenario(
+        name="provider-key-rotation",
+        description="payments 1.3.3 rotates to a wrong provider API key; every charge gets 401",
+        calls=[_release("payments", "1.3.3"), _chaos("payments", provider_auth_error=True)],
+        deploy=_deploy("payments", "1.3.3", "maya.k", "Rotate payment provider API key"),
+    ),
+    Scenario(
+        name="gateway-requires-currency",
+        description="gateway 2.5.0 rejects checkouts without a currency (422): ~30% of traffic",
+        calls=[_release("gateway", "2.5.0"), _chaos("gateway", require_currency=True)],
+        deploy=_deploy("gateway", "2.5.0", "lior.s", "Validate currency at the edge"),
+    ),
+    Scenario(
+        name="payments-fraud-check-cpu",
+        description="payments 1.5.0 adds CPU-bound fraud scoring that blocks its event loop",
+        calls=[_release("payments", "1.5.0"), _chaos("payments", fraud_check_ms=200)],
+        deploy=_deploy("payments", "1.5.0", "maya.k", "Score charges for fraud before charging"),
+    ),
+    Scenario(
+        name="orders-payments-timeout-config",
+        description="orders 3.8.2 cuts its payments timeout from 2s to 80ms; many charges time out",
+        calls=[_release("orders", "3.8.2"), _chaos("orders", payments_timeout_ms=80)],
+        deploy=_deploy("orders", "3.8.2", "noam.r", "Fail faster when payments is slow"),
+    ),
+    Scenario(
+        name="gateway-lookup-route-config",
+        description="gateway 2.4.1 sends order lookups to /v2/orders, which orders doesn't serve",
+        calls=[_release("gateway", "2.4.1"), _chaos("gateway", orders_lookup_prefix="/v2")],
+        deploy=_deploy("gateway", "2.4.1", "lior.s", "Route order lookups to orders API v2"),
+    ),
+    Scenario(
+        name="orders-table-lock",
+        description="a maintenance job holds a lock on the orders table; inserts wait, pool drains",
+        db_job="BEGIN; LOCK TABLE orders IN SHARE MODE; SELECT pg_sleep(900);",
+    ),
+    Scenario(
+        name="provider-errors-with-payments-deploy",
+        description="red herring: a harmless payments metrics deploy lands as the provider fails "
+        "25% of charges",
+        calls=[_release("payments", "1.3.4"), _chaos("payments", provider_error_rate=0.25)],
+        deploy=_deploy("payments", "1.3.4", "maya.k", "Add charge amount histogram"),
+    ),
+]
 
 SCENARIOS: dict[str, Scenario] = {
     s.name: s
@@ -122,4 +193,5 @@ SCENARIOS: dict[str, Scenario] = {
             calls=[SLOW_QUERY, _chaos("payments", deprecation_warnings=True)],
         ),
     ]
+    + HELD_OUT
 }

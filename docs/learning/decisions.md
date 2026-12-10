@@ -314,3 +314,59 @@ Each entry: context, options, decision, why, trade-offs. Newest at the bottom.
 - Prompts and tool results (sandbox logs and metrics) leave the machine. Fine for a sandbox; in a real company you'd self-host or mask (`mask_otel_spans`).
 - Our own `usage` and cost stay the source of truth for the UI and evals; Langfuse duplicates them for exploration. Langfuse's cost figures come from its own price table and may differ slightly.
 - A flush after each run adds a short wait at the end (in a thread, so the API stays responsive).
+
+## D44. A comparison study: does each part of the design earn its cost?
+**Context:** the evals showed the full design is accurate (29/30), but not that it needs a Planner, three specialists and a Judge. "Would one agent do as well?" was a question we couldn't answer.
+
+**Setups** (one setting, `pipeline`; the API and UI always use `full`):
+- **full:** Planner → Logs, Metrics, Deploy in parallel → Judge with the evidence check and follow-ups → Reporter.
+- **no_judge:** the same, but the findings go straight to the Reporter. Its prompt variant doesn't claim anything was verified or reviewed, and it sees every finding, marked UNCHECKED.
+- **single_agent:** one agent (the planner's Sonnet model) with every tool, the service map and all three specialists' guidance. It gets the combined budget of the three workers (3 × 6 tool calls, 3 × the timeout). Then the same Reporter.
+
+**Choices that keep it fair:**
+- **The same Reporter in every setup**, so differences come from how the investigation was done, not how it was written up.
+- **One injection per scenario, all setups at once, with the same alert time**, so they see the same evidence. It also cuts two-thirds of the cooldown time.
+- **The evidence check runs for every setup.** For B and C it runs after the investigation, while the fault is still injected, only to measure, never to change the answer. New metric: evidence in the final report that no verified check backs (rejected, altered or made up).
+- **Held-out scenarios, with the prompts frozen** (tagged commit) before they run. A prompt change after seeing held-out results turns them into a training score, and the write-up has to say so.
+
+**Options considered:** separate injections per setup (more cooldown time, and setups would see different incidents); a single agent on Haiku (cheaper, but a strawman: the natural baseline is one strong model doing everything); a single agent writing the RCA itself (a truer "single", but then the report-writing step differs too).
+
+**Trade-offs:**
+- The single agent is a fair baseline, but not the only one. A different prompt or tool layout might do better; we test one reasonable version.
+- Small n: 20 scenarios with 1–2 runs each. A gap of 2–3 scenarios is noise.
+- Running three setups at once triples the load on Loki and Prometheus for those minutes. That's fine for the sandbox, but it's a difference from the earlier evals.
+- The "full" setup now has its own number against held-out faults, which may come out lower than 29/30. That's the point.
+
+## D45. Workers quote one unbroken excerpt (prompt change before the freeze)
+**Context:** live runs and evals had evidence rejected because a worker rebuilt a JSON record from memory, for example a deploy without its `"id"` field, or joined diff lines that weren't next to each other. The check was right; the quotes were wrong.
+
+**Chosen:** two rules in the worker prompt:
+- A snippet is one unbroken piece of the result, character for character. Use "..." to skip text in the middle (the check already supports it).
+- The Deploy guide says: quote one field of a deploy, or one changed line of a diff.
+
+**Not chosen:** loosening the check, for example fuzzy matching. That would make evals pass by weakening the guarantee, which CLAUDE.md forbids.
+
+**Measured by:** the "full" setup's rejection rate on the tuned scenarios in the comparison study, against the 29/30 run on Dec 7. It's not a clean A/B: other things changed too, so the write-up treats it as a hint, not proof.
+
+## D46. Ten held-out scenarios, written before any agent ran on them
+**Context:** the 10 tuned scenarios were used to improve the prompts, so their score is partly a training score. Seven of them also fire the same alert ("High 5xx error rate on gateway POST /checkout"), so they test one kind of incident more than ten.
+
+**Chosen:** 10 new scenarios, marked `split = "held_out"` in their TOML files:
+- **A different alert in each one:** no successful checkouts, orders 5xx, lookup latency, charges dropped to zero, a checkout drop with no 5xx, payments latency, timeouts from orders to payments, lookup 4xx, a saturated DB pool, and checkout success rate.
+- **A spread of causes:**
+  - services: gateway 2, orders 3, payments 3, Postgres 1, the payment provider 1
+  - categories: code change, config change, infrastructure and dependency errors
+- **The latest deploy isn't always the cause:** a deploy is the cause in 6 of the 10. In 4 it isn't, and 2 of those 4 have a harmless decoy deploy just before, so "blame the latest deploy" can't score well.
+- **New sandbox mechanics:**
+  - stopping orders or payments (reset starts them again)
+  - a background "maintenance job" that locks the orders table
+  - Postgres logs lock waits (`log_lock_waits=on`)
+  - six new chaos flags
+- **Process:** every scenario and its answer was written and checked live (symptoms only, no agent run) before the prompts were frozen. Results are reported per split and never pooled.
+
+**Options considered:** the user writing the faults (more independent, but slower; the user chose to have them written for them); changing the tuned scenarios' alerts (that would throw away the Dec 7 results we compare against); generating scenarios with an LLM (hard to make each one real and checkable in the sandbox).
+
+**Trade-offs:**
+- The same person (Claude) who wrote the prompts wrote the test set. They were written before any agent ran on them, and no prompt changes after the freeze, but it's still less independent than a third party's set.
+- Each fault is still one clean cause in a small system. No incidents with several causes at once and no missing telemetry.
+- Some answers allow more than one category where reasonable engineers would differ (CPU-bound code is a code change and a resource exhaustion; a table lock is infrastructure and a resource exhaustion).

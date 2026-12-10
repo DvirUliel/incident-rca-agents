@@ -1,0 +1,9 @@
+fault = "gateway-lookup-route-config"
+split = "held_out"
+alert = "4xx rate above 50% on gateway GET /orders/{order_id}"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["gateway"]
+categories = ["config_change"]
+mechanism = "gateway release 2.4.1 set an /v2 prefix for order lookups, but orders has no /v2/orders route, so every lookup gets 404"

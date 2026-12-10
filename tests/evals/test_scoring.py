@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 
+from evals.audit import unsupported_in_report
 from evals.report import EvalReport, EvalRun, to_markdown
 from evals.scenario import GroundTruth
 from evals.scoring import ExplanationGrade, match, score
@@ -84,5 +85,52 @@ def test_markdown_summary_counts_errors_as_failures() -> None:
     markdown = to_markdown(eval_report)
 
     assert "Root cause correct (service and category): 1/3 (33%)" in markdown
-    assert "| c | ERROR: TimeoutError |" in markdown
+    assert "| c | full | ERROR: TimeoutError |" in markdown
     assert "- Errors: 1" in markdown
+
+
+def test_each_setup_gets_its_own_summary() -> None:
+    runs = [
+        EvalRun(scenario="a", attempt=1, setup=setup, result=r, score=score(r, TRUTH, None))
+        for setup, r in [("full", result()), ("single_agent", result(service="orders"))]
+    ]
+    eval_report = EvalReport(
+        label="compare",
+        commit="abc1234",
+        started_at=datetime(2026, 12, 7, tzinfo=UTC),
+        cooldown_s=90,
+        settings={},
+        runs=runs,
+    )
+
+    markdown = to_markdown(eval_report)
+
+    full, single = markdown.split("## full")[1].split("## single_agent")
+    assert "Root cause correct (service and category): 1/1 (100%)" in full
+    assert "Root cause correct (service and category): 0/1 (0%)" in single
+
+
+def test_report_evidence_needs_a_verified_check_behind_it() -> None:
+    verified = Evidence(tool="loki_query", query="q1", snippet="payment failed")
+    rejected = Evidence(tool="loki_query", query="q2", snippet="made up")
+    invented = Evidence(tool="loki_query", query="q3", snippet="never cited by a worker")
+    checks = [
+        EvidenceCheck(worker="logs", round=0, evidence=verified, verified=True, reason=""),
+        EvidenceCheck(worker="logs", round=0, evidence=rejected, verified=False, reason=""),
+    ]
+    rca = report("payments", "dependency_latency").model_copy(
+        update={"evidence": [verified, rejected, invented]}
+    )
+
+    assert unsupported_in_report(rca, checks) == 2
+
+
+def test_checks_run_after_the_investigation_replace_the_judges() -> None:
+    # A setup without a Judge has no checks of its own; the runner passes the audit's.
+    no_judge = result().model_copy(update={"evidence_checks": []})
+    evidence = Evidence(tool="t", query="q", snippet="s")
+    audited = [EvidenceCheck(worker="logs", round=0, evidence=evidence, verified=False, reason="")]
+
+    scored = score(no_judge, TRUTH, None, audited)
+
+    assert (scored.evidence_rejected, scored.evidence_total) == (1, 1)

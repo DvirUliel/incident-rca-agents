@@ -45,6 +45,9 @@ services:
       POSTGRES_PASSWORD: rca
       POSTGRES_DB: rca
     ports: ["55432:5432"]
+    # Log sessions that wait on a lock for more than a second (deadlock_timeout), as many
+    # production setups do; the orders-table-lock scenario relies on it.
+    command: ["postgres", "-c", "log_lock_waits=on"]
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro

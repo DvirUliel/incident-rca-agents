@@ -16,21 +16,34 @@ async def report(state: InvestigationState, deps: Deps) -> dict[str, Any]:
         return {"report": _no_evidence_report(findings)}
 
     verdict = state.get("verdict")
-    messages = [
-        SystemMessage(prompts.SYSTEM),
-        HumanMessage(
-            prompts.USER.format(
-                alert=state["alert"],
-                timing=timing_text(state["fired_at"], state["started_at"]),
-                hypotheses=hypotheses_text(state.get("hypotheses", [])),
-                # Rejected evidence never reaches the report, so it can't be cited.
-                findings=findings_text(
-                    findings, state.get("evidence_checks", []), verified_only=True
-                ),
-                assessment=verdict.assessment if verdict else "none",
-            )
-        ),
-    ]
+    common = {
+        "alert": state["alert"],
+        "timing": timing_text(state["fired_at"], state["started_at"]),
+        "hypotheses": hypotheses_text(state.get("hypotheses", [])),
+    }
+    if verdict is None:
+        # No Judge ran (a comparison setup, D44): show every finding, and don't claim it was
+        # verified or reviewed.
+        messages = [
+            SystemMessage(prompts.SYSTEM_UNREVIEWED),
+            HumanMessage(
+                prompts.USER_UNREVIEWED.format(**common, findings=findings_text(findings, []))
+            ),
+        ]
+    else:
+        messages = [
+            SystemMessage(prompts.SYSTEM),
+            HumanMessage(
+                prompts.USER.format(
+                    **common,
+                    # Rejected evidence never reaches the report, so it can't be cited.
+                    findings=findings_text(
+                        findings, state.get("evidence_checks", []), verified_only=True
+                    ),
+                    assessment=verdict.assessment,
+                )
+            ),
+        ]
     rca, call = await structured(deps.reporter_model, RCAReport, messages, "reporter")
     return {"report": rca, "usage": [call]}
 

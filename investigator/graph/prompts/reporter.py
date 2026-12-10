@@ -33,3 +33,26 @@ Findings (verified evidence only):
 
 Reviewer's assessment:
 {assessment}"""
+
+# Setups of the comparison study without a Judge (D44): nothing was verified and no reviewer
+# assessed the findings, so the prompt must not claim either. Otherwise the same rules.
+_VERIFIED = " All of it was verified against the real data."
+_REVIEWER = (
+    "- A reviewer has assessed the findings. Follow its view of what is established and what "
+    "was ruled out.\n"
+)
+SYSTEM_UNREVIEWED = (
+    SYSTEM.replace(_VERIFIED, "")
+    .replace(_REVIEWER, "")
+    .replace("When verified evidence shows", "When evidence shows")
+)
+
+USER_UNREVIEWED = """\
+Alert: {alert}
+{timing}
+
+Hypotheses from planning:
+{hypotheses}
+
+Findings:
+{findings}"""
