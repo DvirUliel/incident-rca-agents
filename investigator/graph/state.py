@@ -4,7 +4,11 @@ import operator
 from datetime import datetime
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+# Fields with defaults are always present in API responses, so output schemas (and the UI's
+# generated types) mark them required. Input schemas, like the ones sent to Claude, don't change.
+OUTPUT_DEFAULTS_REQUIRED = ConfigDict(json_schema_serialization_defaults_required=True)
 
 WorkerKind = Literal["logs", "metrics", "deploy"]
 WORKER_KINDS: tuple[WorkerKind, ...] = ("logs", "metrics", "deploy")
@@ -70,6 +74,8 @@ class ToolRecord(BaseModel):
 
 
 class Finding(BaseModel):
+    model_config = OUTPUT_DEFAULTS_REQUIRED
+
     worker: WorkerKind
     status: Literal["ok", "failed"]
     # 0 = the Planner's round, 1+ = follow-ups requested by the Judge.
@@ -94,6 +100,8 @@ class EvidenceCheck(BaseModel):
 
 class JudgeReview(BaseModel):
     """What the Judge model must return after reading the checked findings."""
+
+    model_config = OUTPUT_DEFAULTS_REQUIRED
 
     decision: Literal["accept", "needs_more"] = Field(
         description="accept if the verified evidence supports one root cause well enough, "

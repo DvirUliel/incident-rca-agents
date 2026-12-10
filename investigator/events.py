@@ -4,45 +4,60 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, TypeAdapter
 
-from investigator.graph.state import EvidenceCheck, Finding, Hypothesis, JudgeReview, RCAReport
+from investigator.graph.state import (
+    OUTPUT_DEFAULTS_REQUIRED,
+    EvidenceCheck,
+    Finding,
+    Hypothesis,
+    JudgeReview,
+    RCAReport,
+    Task,
+    WorkerKind,
+)
 from investigator.graph.workers import ToolCallEvent
 
 Status = Literal["queued", "running", "succeeded", "failed"]
 FINISHED: frozenset[Status] = frozenset({"succeeded", "failed"})
 
 
-class StatusChanged(BaseModel):
+class _Event(BaseModel):
+    model_config = OUTPUT_DEFAULTS_REQUIRED
+
+
+class StatusChanged(_Event):
     type: Literal["status"] = "status"
     status: Status
     error: str | None = None
 
 
-class PlannerDone(BaseModel):
+class PlannerDone(_Event):
     type: Literal["planner.hypotheses"] = "planner.hypotheses"
     hypotheses: list[Hypothesis]
+    # What each worker was asked to do. Events saved before this field existed have none.
+    tasks: list[Task] = []
 
 
-class WorkerToolCall(BaseModel):
+class WorkerToolCall(_Event):
     type: Literal["worker.tool_call"] = "worker.tool_call"
-    worker: str
+    worker: WorkerKind
     tool: str
     # Each tool has its own arguments (a LogQL query, a deploy id...), shown as sent.
     args: dict[str, Any]
     ok: bool
 
 
-class WorkerFinding(BaseModel):
+class WorkerFinding(_Event):
     type: Literal["worker.finding"] = "worker.finding"
     finding: Finding
 
 
-class JudgeVerdict(BaseModel):
+class JudgeVerdict(_Event):
     type: Literal["judge.verdict"] = "judge.verdict"
     verdict: JudgeReview
     evidence_checks: list[EvidenceCheck]
 
 
-class ReportWritten(BaseModel):
+class ReportWritten(_Event):
     type: Literal["report"] = "report"
     report: RCAReport
 
@@ -64,7 +79,9 @@ def from_stream(mode: str, chunk: Any) -> list[InvestigationEvent]:
     for node, update in chunk.items():
         update = update or {}
         if node == "planner":
-            events.append(PlannerDone(hypotheses=update.get("hypotheses", [])))
+            events.append(
+                PlannerDone(hypotheses=update.get("hypotheses", []), tasks=update.get("tasks", []))
+            )
         elif node == "worker":
             events += [WorkerFinding(finding=f) for f in update.get("findings", [])]
         elif node == "judge":

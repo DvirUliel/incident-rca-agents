@@ -7,9 +7,11 @@ import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
+from functools import partial
 
 from fastapi import FastAPI
 
+from investigator.api.openapi import openapi_schema
 from investigator.api.routes import router
 from investigator.api.runs import Investigate, Notifier, RunManager
 from investigator.config import Settings, get_settings
@@ -94,4 +96,5 @@ def create_app(settings: Settings | None = None, services: OpenServices = open_s
 
     app = FastAPI(title="Incident RCA investigator", version="0.1.0", lifespan=lifespan)
     app.include_router(router)
+    app.openapi = partial(openapi_schema, app)  # type: ignore[method-assign]
     return app

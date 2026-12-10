@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+/* Dark, but lifted: warm graphite instead of near-black, ivory text and champagne gold for the
+   one thing to act on. Status colors are softened to sit on the graphite. */
+@theme {
+  --color-canvas: #282c32;
+  --color-surface: #33383f;
+  --color-ink: #ede6d8;
+  --color-muted: #b0aa9f;
+  --color-line: #484e57;
+  --color-gold: #cdae74;
+  --color-signal: #e3a46b;
+  --color-ok: #8cc7a1;
+  --color-bad: #e8908c;
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+}
+
+@layer base {
+  body {
+    @apply bg-canvas text-ink antialiased;
+    color-scheme: dark;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-gold;
+  }
+}
+
+/* A few repeated looks, named once. Everything else is utility classes in the components. */
+@layer components {
+  .section-title {
+    @apply text-sm font-semibold text-ink;
+  }
+  .card {
+    @apply rounded-md border border-line bg-surface p-4;
+  }
+  .card-title {
+    @apply mb-2 text-sm font-semibold text-ink;
+  }
+  .input {
+    @apply w-full rounded-md border border-line bg-canvas p-2 text-ink placeholder:text-muted/70 focus:border-gold focus:outline-none;
+  }
+  .button {
+    @apply rounded-md border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink hover:border-gold/60 disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  .button-primary {
+    @apply rounded-md bg-gold px-3 py-1.5 text-sm font-medium text-canvas hover:bg-gold/85 disabled:cursor-not-allowed disabled:opacity-35;
+  }
+  .code {
+    @apply rounded bg-canvas px-1.5 py-1 font-mono text-xs text-ink/75;
+  }
+  .footer {
+    @apply flex flex-wrap gap-x-6 gap-y-1 border-t border-line bg-surface px-6 py-2 text-xs text-muted tabular-nums;
+  }
+}
+
+/* The two animations: an agent that's working glows, and new steps settle in. Both are off
+   when the system asks for reduced motion. */
+@keyframes agent-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-gold) 40%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 7px color-mix(in srgb, var(--color-gold) 0%, transparent);
+  }
+}
+@keyframes step-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.agent-active {
+  animation: agent-glow 1.6s ease-in-out infinite;
+}
+.step-in {
+  animation: step-in 0.35s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-active,
+  .step-in {
+    animation: none;
+  }
+}
