@@ -1,13 +1,14 @@
-import { FINISHED, WORKERS, type WorkerKind } from '../api/types'
+import { FINISHED, WORKERS, isSpecialist, type Finding, type WorkerKind } from '../api/types'
 import type { Timeline } from './timeline'
 
 export type AgentId = 'planner' | WorkerKind | 'judge' | 'reporter'
 
-export const AGENT_NAMES: Record<AgentId, string> = {
+export const AGENT_NAMES: Record<AgentId | Finding['worker'], string> = {
   planner: 'Planner',
   logs: 'Logs',
   metrics: 'Metrics',
   deploy: 'Deploy',
+  generalist: 'Single agent',
   judge: 'Judge',
   reporter: 'Reporter',
 }
@@ -115,7 +116,7 @@ function assignmentsOf(timeline: Timeline): Record<WorkerKind, Assignment[]> {
   }
   timeline.judgeRounds.forEach((round, i) => {
     for (const task of round.verdict.follow_ups) {
-      result[task.worker].push({ round: i + 1, objective: task.objective })
+      if (isSpecialist(task.worker)) result[task.worker].push({ round: i + 1, objective: task.objective })
     }
   })
   return result

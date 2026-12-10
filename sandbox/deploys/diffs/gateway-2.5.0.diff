@@ -1,0 +1,11 @@
+--- a/gateway_service/main.py
++++ b/gateway_service/main.py
+@@ -33,6 +33,9 @@ class CheckoutRequest(BaseModel):
+ @app.post("/checkout")
+ async def checkout(body: CheckoutRequest, request: Request) -> Response:
++    # Reject incomplete checkouts at the edge instead of letting payments guess the currency.
++    if body.currency is None:
++        raise HTTPException(status_code=422, detail="currency is required")
+     upstream = await call_downstream(
+         request.app.state.http,
+         "orders",

@@ -1,0 +1,9 @@
+fault = "payments-fraud-check-cpu"
+split = "held_out"
+alert = "High p95 latency on payments POST /charge (above 500ms)"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["payments"]
+categories = ["code_change", "resource_exhaustion"]
+mechanism = "payments release 1.5.0 added CPU-bound fraud scoring that runs synchronously on the event loop, so charges queue behind each other and /charge latency rises while the payment provider itself stays fast"

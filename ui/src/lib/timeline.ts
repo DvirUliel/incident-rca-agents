@@ -9,6 +9,7 @@ import type {
   TimelineItem,
   WorkerKind,
 } from '../api/types'
+import { isSpecialist } from '../api/types'
 
 export type LaneItem =
   | { kind: 'tool_call'; id: number; tool: string; args: Record<string, unknown>; ok: boolean }
@@ -53,6 +54,7 @@ export function buildTimeline(items: readonly TimelineItem[]): Timeline {
         timeline.tasks = item.tasks ?? [] // Older runs saved no tasks.
         break
       case 'worker.tool_call':
+        if (!isSpecialist(item.worker)) break
         timeline.lanes[item.worker].push({
           kind: 'tool_call',
           id: item.id,
@@ -62,6 +64,7 @@ export function buildTimeline(items: readonly TimelineItem[]): Timeline {
         })
         break
       case 'worker.finding':
+        if (!isSpecialist(item.finding.worker)) break
         timeline.lanes[item.finding.worker].push({ kind: 'finding', id: item.id, finding: item.finding })
         break
       case 'judge.verdict':

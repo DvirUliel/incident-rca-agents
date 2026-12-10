@@ -5,14 +5,22 @@ from statistics import mean
 
 from pydantic import BaseModel
 
+from evals.scenario import Split
 from evals.scoring import Score
+from investigator.config import Pipeline
+from investigator.graph.state import EvidenceCheck
 from investigator.run import InvestigationResult
 
 
 class EvalRun(BaseModel):
     scenario: str
     attempt: int
+    # Which design ran (D44). Results saved before the comparison study were all "full".
+    setup: Pipeline = "full"
+    split: Split = "tuned"
     result: InvestigationResult | None = None
+    # Evidence checks the score uses: the Judge's, or the same check run afterwards.
+    checks: list[EvidenceCheck] = []
     score: Score | None = None
     grading_cost_usd: float | None = None
     error: str | None = None
@@ -29,16 +37,23 @@ class EvalReport(BaseModel):
 
 
 def to_markdown(report: EvalReport) -> str:
-    scored = [run for run in report.runs if run.score is not None and run.result is not None]
+    groups = list(dict.fromkeys((run.setup, run.split) for run in report.runs))
+    # Tuned and held-out scores are never pooled: only the held-out one is a fair test (D46).
+    both_splits = len({split for _, split in groups}) > 1
     lines = [
         f"# Eval: {report.label} ({report.started_at:%Y-%m-%d %H:%M} UTC, commit {report.commit})",
         "",
-        "| Scenario | Answer | Service | Category | Explanation | Rejected evidence "
-        "| Judge rounds | Cost | Time |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| Scenario | Setup | Answer | Service | Category | Explanation | Rejected evidence "
+        "| Unsupported in report | Judge rounds | Cost | Time |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
         *[_row(run) for run in report.runs],
-        "",
-        *_summary(scored, len(report.runs)),
+    ]
+    for setup, split in groups:
+        runs = [run for run in report.runs if (run.setup, run.split) == (setup, split)]
+        scored = [run for run in runs if run.score is not None and run.result is not None]
+        title = f"{setup}, {split}" if both_splits else setup
+        lines += ["", f"## {title}", "", *_summary(scored, len(runs))]
+    lines += [
         "",
         "Settings: " + ", ".join(f"{k}={v}" for k, v in sorted(report.settings.items())),
     ]
@@ -47,13 +62,14 @@ def to_markdown(report: EvalReport) -> str:
 
 def _row(run: EvalRun) -> str:
     if run.score is None or run.result is None:
-        return f"| {run.scenario} | ERROR: {run.error} | | | | | | | |"
+        return f"| {run.scenario} | {run.setup} | ERROR: {run.error} | | | | | | | | |"
     s, report = run.score, run.result.report
     cost = f"${s.cost_usd:.3f}" if s.cost_usd is not None else "?"
     return (
-        f"| {run.scenario} | {report.root_cause_service} ({report.category}) "
+        f"| {run.scenario} | {run.setup} | {report.root_cause_service} ({report.category}) "
         f"| {_mark(s.service_correct)} | {_mark(s.category_correct)} "
         f"| {_mark(s.explanation_correct)} | {s.evidence_rejected}/{s.evidence_total} "
+        f"| {s.report_evidence_unsupported}/{s.report_evidence_total} "
         f"| {s.judge_rounds} | {cost} | {s.duration_s:.0f}s |"
     )
 
@@ -71,8 +87,11 @@ def _summary(scored: list[EvalRun], total: int) -> list[str]:
         f"- Category correct: {_rate(sum(s.category_correct for s in scores), total)}",
         f"- Explanation correct (LLM-graded): "
         f"{_rate(sum(bool(s.explanation_correct) for s in graded), len(graded))}",
-        f"- Evidence rejected by the Judge: {sum(s.evidence_rejected for s in scores)}"
+        f"- Cited evidence rejected on re-run: {sum(s.evidence_rejected for s in scores)}"
         f"/{sum(s.evidence_total for s in scores)}",
+        f"- Report evidence not backed by a verified check: "
+        f"{sum(s.report_evidence_unsupported for s in scores)}"
+        f"/{sum(s.report_evidence_total for s in scores)}",
         f"- Errors: {total - len(scored)}",
         f"- Mean cost ${mean(costs):.3f}, total ${sum(costs):.2f}" if costs else "- Cost unknown",
         f"- Mean time {mean(s.duration_s for s in scores):.0f}s",

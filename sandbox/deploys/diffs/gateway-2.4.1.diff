@@ -1,0 +1,8 @@
+--- a/deploy/gateway.env
++++ b/deploy/gateway.env
+@@ -1,5 +1,6 @@
+ SERVICE_VERSION=2.4.1
+ ORDERS_URL=http://orders:8000
+ ORDERS_TIMEOUT_S=5.0
++ORDERS_LOOKUP_PREFIX=/v2
+ LOG_LEVEL=INFO

@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from time import perf_counter
 
 import pytest
 from fastapi.testclient import TestClient
@@ -112,3 +113,24 @@ def test_admin_calls_never_appear_in_logs_or_metrics(
 
     assert not [r for r in caplog.records if "/admin" in str(getattr(r, "path", ""))]
     assert "/admin" not in client.get("/metrics").text
+
+
+def test_wrong_api_key_rejects_every_charge(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    client.put("/admin/chaos", json={"provider_auth_error": True})
+    with caplog.at_level("ERROR"):
+        responses = [client.post("/charge", json=CHARGE) for _ in range(3)]
+
+    assert {r.status_code for r in responses} == {502}
+    assert "payment provider rejected the request: invalid API key" in caplog.messages
+
+
+def test_fraud_check_adds_time_outside_the_provider_call(client: TestClient) -> None:
+    client.put("/admin/chaos", json={"fraud_check_ms": 100})
+
+    start = perf_counter()
+    response = client.post("/charge", json=CHARGE)
+
+    assert response.status_code == 200
+    assert perf_counter() - start >= 0.1

@@ -1,0 +1,9 @@
+fault = "orders-down"
+split = "held_out"
+alert = "No successful checkouts on gateway in the last 2 minutes"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["orders"]
+categories = ["infrastructure"]
+mechanism = "the orders service is down (its container stopped), so the gateway can't connect to it and every checkout fails with 502"

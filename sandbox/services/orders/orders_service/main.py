@@ -102,7 +102,7 @@ async def create_order(order: OrderIn, request: Request) -> Order:
         "payments",
         "POST",
         f"{settings.payments_url}/charge",
-        timeout_s=settings.payments_timeout_s,
+        timeout_s=payments_timeout_s(),
         json=charge.model_dump(exclude_none=True),
     )
 
@@ -136,6 +136,8 @@ async def get_order(order_id: int, request: Request) -> Order:
             "SELECT id, customer_id, amount, currency, status, charge_id FROM orders WHERE id = $1",
             order_id,
         )
+        if row is not None:
+            await related_orders(conn, row["customer_id"])
     if row is None:
         raise HTTPException(status_code=404, detail="order not found")
     return Order(
@@ -175,6 +177,31 @@ async def customer_history(conn: asyncpg.Connection, customer_id: str) -> int:
             extra={"query": "customer_order_history", "duration_ms": round(duration * 1000)},
         )
     return count
+
+
+async def related_orders(conn: asyncpg.Connection, customer_id: str) -> int:
+    """Release 3.10.0: count the customer's other orders to show next to the one looked up."""
+    if not chaos.state.lookup_slow_ms:
+        return 0
+    start = perf_counter()
+    count: int = await conn.fetchval(
+        "SELECT count(*) FROM orders WHERE customer_id = $1", customer_id
+    )
+    # Simulates the new query scanning the whole table (no index on customer_id alone).
+    await conn.execute("SELECT pg_sleep($1)", chaos.state.lookup_slow_ms / 1000)
+    duration = perf_counter() - start
+    if duration > settings.slow_query_threshold_s:
+        logger.warning(
+            "slow query",
+            extra={"query": "related_orders", "duration_ms": round(duration * 1000)},
+        )
+    return count
+
+
+def payments_timeout_s() -> float:
+    # A bad config rollout can override the configured timeout.
+    override_ms = chaos.state.payments_timeout_ms
+    return override_ms / 1000 if override_ms else settings.payments_timeout_s
 
 
 async def set_status(

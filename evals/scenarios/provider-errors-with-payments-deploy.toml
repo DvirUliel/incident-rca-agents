@@ -1,0 +1,10 @@
+# Red herring: payments 1.3.4 (a new metric) lands as the provider starts failing.
+fault = "provider-errors-with-payments-deploy"
+split = "held_out"
+alert = "Checkout success rate on gateway below 80%"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["payments", "payment provider", "external payment provider"]
+categories = ["dependency_error"]
+mechanism = "the external payment provider rejects about 25% of charges with errors, so payments returns 502 and those checkouts fail; the payments 1.3.4 metrics deploy is unrelated"

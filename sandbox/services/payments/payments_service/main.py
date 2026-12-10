@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import random
+from time import perf_counter
 from typing import Literal
 from uuid import uuid4
 
@@ -60,6 +61,8 @@ async def charge(request: ChargeRequest) -> ChargeResponse:
             "provider API v1 is deprecated and will be removed on 2027-03-01, migrate to v2",
             extra={"provider_api": "v1"},
         )
+    if chaos.state.fraud_check_ms:
+        score_fraud(chaos.state.fraud_check_ms / 1000)
     provider_s = await call_provider()
 
     charge_id = f"ch_{uuid4().hex[:12]}"
@@ -85,12 +88,27 @@ def resolve_currency(request: ChargeRequest) -> str:
     return (request.currency or "USD").upper()
 
 
+def score_fraud(cpu_s: float) -> None:
+    """Release 1.5.0's fraud scoring: CPU-bound and synchronous, so it blocks the event loop and
+    every other request in this process waits behind it."""
+    end = perf_counter() + cpu_s
+    while perf_counter() < end:
+        pass
+
+
 async def call_provider() -> float:
     """Simulate the round trip to the external payment provider."""
     delay = random.uniform(settings.provider_min_latency_s, settings.provider_max_latency_s)
     delay += chaos.state.provider_latency_ms / 1000
     await asyncio.sleep(delay)
     provider_duration_seconds.observe(delay)
+    if chaos.state.provider_auth_error:
+        provider_errors_total.inc()
+        logger.error(
+            "payment provider rejected the request: invalid API key",
+            extra={"provider_status": 401, "provider_ms": round(delay * 1000)},
+        )
+        raise ProviderError
     if random.random() < chaos.state.provider_error_rate:
         provider_errors_total.inc()
         logger.error(

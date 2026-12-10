@@ -1,0 +1,9 @@
+fault = "orders-payments-timeout-config"
+split = "held_out"
+alert = "Rising timeouts on orders' calls to payments"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["orders"]
+categories = ["config_change"]
+mechanism = "orders release 3.8.2 cut its timeout to payments from 2s to 80ms, below payments' normal latency, so orders gives up on healthy charges and returns 504; payments itself is not slow"

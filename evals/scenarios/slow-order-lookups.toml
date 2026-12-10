@@ -1,0 +1,9 @@
+fault = "slow-order-lookups"
+split = "held_out"
+alert = "High p95 latency on gateway GET /orders/{order_id} (above 1s)"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["orders"]
+categories = ["code_change"]
+mechanism = "orders release 3.10.0 added a related-orders query to every order lookup, and that query is slow (~1.2s), so lookups are slow; checkouts are unaffected"

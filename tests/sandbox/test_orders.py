@@ -109,6 +109,37 @@ def test_payment_timeout_returns_504_and_leaves_order_pending(
     assert asyncio.run(_fetch_statuses()) == ["pending"]
 
 
+def test_bad_config_overrides_the_payments_timeout(
+    client: TestClient, payments: FakePayments
+) -> None:
+    timeouts: list[float] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        timeouts.append(request.extensions["timeout"]["read"])
+        return httpx.Response(200, json={"charge_id": "ch_test", "status": "authorized"})
+
+    payments.handler = record
+    client.post("/orders", json=ORDER)
+    chaos.update(ChaosUpdate(payments_timeout_ms=80))
+    client.post("/orders", json=ORDER)
+
+    assert timeouts == [2.0, 0.08]
+
+
+def test_release_3_10_0_makes_lookups_slow_and_logs_it(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    order_id = client.post("/orders", json=ORDER).json()["order_id"]
+    chaos.update(ChaosUpdate(lookup_slow_ms=600))
+
+    with caplog.at_level("WARNING"):
+        response = client.get(f"/orders/{order_id}")
+
+    assert response.status_code == 200
+    slow = [r for r in caplog.records if r.getMessage() == "slow query"]
+    assert getattr(slow[0], "query", None) == "related_orders"
+
+
 def test_pool_exhaustion_returns_503(
     payments: FakePayments, monkeypatch: pytest.MonkeyPatch
 ) -> None:

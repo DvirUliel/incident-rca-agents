@@ -1,0 +1,26 @@
+--- a/payments_service/main.py
++++ b/payments_service/main.py
+@@ -55,6 +55,7 @@ class ChargeResponse(BaseModel):
+ @app.post("/charge")
+ async def charge(request: ChargeRequest) -> ChargeResponse:
+     currency = resolve_currency(request)
++    score_fraud(request)
+     provider_s = await call_provider()
+ 
+     charge_id = f"ch_{uuid4().hex[:12]}"
+@@ -80,6 +81,16 @@ def resolve_currency(request: ChargeRequest) -> str:
+     return (request.currency or "USD").upper()
+ 
+ 
++def score_fraud(request: ChargeRequest) -> float:
++    """Score the charge with the in-process fraud model before sending it to the provider."""
++    features = build_features(request)
++    score = 0.0
++    for tree in FRAUD_MODEL.trees:
++        score += tree.predict(features)
++    if score > FRAUD_THRESHOLD:
++        logger.warning("charge flagged for review", extra={"order_id": request.order_id})
++    return score
++
++
+ async def call_provider() -> float:
