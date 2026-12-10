@@ -143,7 +143,7 @@ As built (D30): `needs_more` sends the Judge's follow-up tasks straight to the w
 - [x] Phase 3: Judge + evals (10 scenarios: baseline 7/10 → 10/10 after fixes, then 29/30 over 3 repeats; see docs/learning/phase-3.md)
 - [x] Phase 4: API (background runs, SSE from a saved event log, Postgres checkpointing with crash resume verified live; see docs/learning/phase-4.md)
 - [x] Phase 5: UI (lab API, animated agent diagram with replay, tabbed report, typed API client, CI; 4 live runs correct; see docs/learning/phase-5.md)
-- [ ] Phase 6: Polish
+- [x] Phase 6: Polish (Langfuse tracing, integration tests in CI, README with results and a deployment write-up; more scenarios and a public deploy skipped by choice; see docs/learning/phase-6.md)
 
 ## 8. Phases & time estimate
 
