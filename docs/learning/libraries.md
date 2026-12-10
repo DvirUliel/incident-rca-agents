@@ -229,3 +229,18 @@ Add an entry **before** a library is added to the project.
 - **What it is:** GitHub's CI. A YAML workflow runs jobs on every push or pull request.
 - **Why we use it here:** From Phase 5 every change goes through a PR, and the PR shows whether lint, types, fast tests and the UI build pass before it's merged.
 - **Docs:** https://docs.github.com/en/actions
+
+## Observability (Phase 6)
+
+### Langfuse (Python SDK v5, Langfuse Cloud free tier)
+- **What it is:** an open-source tracing and analytics tool for LLM apps. It records each run as a tree of steps (graph nodes, model calls, tool calls) with input, output, tokens, cost and latency.
+- **Problem it solves here:** our own `usage` records only totals per agent. Langfuse shows the inside of one investigation: the exact prompt each agent got, its answer, each tool call and where the time went. That's what you need to debug a wrong RCA or a slow run.
+- **Alternatives:** LangSmith (LangChain's own, closed source; similar features); OpenTelemetry + Jaeger (generic traces, no LLM view of prompts, tokens and cost; kept for "later" in PLAN.md); only our own logs (no per-call view).
+- **Why Langfuse:** open source and self-hostable if a company needs that, free cloud tier, and a LangChain callback that works with LangGraph without changing agent code.
+- **Core concepts we use:**
+  - `Langfuse(public_key=..., secret_key=..., base_url=...)`: the client. It sends in the background (OpenTelemetry under the hood), so it doesn't slow the run.
+  - `langfuse.langchain.CallbackHandler`: a LangChain callback. Passed as `config={"callbacks": [handler]}` to `graph.astream`, it reports every node, model call and tool in the graph.
+  - Trace attributes from the run config's metadata: `langfuse_session_id` (we use the investigation id, so a resumed run joins the same session) and `langfuse_tags`.
+  - `flush()` / `shutdown()`: send what's buffered before the process exits.
+- **Privacy:** prompts and tool results (sandbox logs and metrics) go to Langfuse's servers. Fine for a sandbox; a real company would self-host it or mask inputs (`mask_otel_spans`).
+- **Docs:** https://langfuse.com/docs/integrations/langchain/tracing

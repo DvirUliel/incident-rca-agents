@@ -271,7 +271,8 @@ Each entry: context, options, decision, why, trade-offs. Newest at the bottom.
 ## D41. CI on every pull request
 - **Context:** From Phase 5 changes go through feature branches and pull requests (trunk-based, agreed before Phase 5).
 - **Decision:** `.github/workflows/ci.yml` runs on pull requests and pushes to `main`: Python (ruff, ruff format check, mypy, fast pytest) and UI (generated types up to date, oxlint, typecheck, Vitest, build). No secrets: unit tests use fake models, so CI never calls Claude.
-- **Not in CI (yet):** integration tests (need Postgres; a service container would add them cheaply) and evals (real API, cost money, run by hand; a manual `workflow_dispatch` is planned for Phase 6).
+- **Integration tests (Phase 6):** the Python job starts two Postgres service containers with the same images, users and ports as `docker-compose.yml` (sandbox Postgres on 55432, `rca-db` on 55433), so the store, checkpoint/resume and orders tests run unchanged on every pull request.
+- **Not in CI:** evals (real API, cost money, run by hand).
 
 ## D42. The run view is an animated agent diagram
 - **Context:** The first version stacked the plan, three worker lanes and the Judge rounds, so a run meant a lot of scrolling, and the multi-agent flow (fan-out, Judge, send-back) was hard to see.
@@ -286,3 +287,30 @@ Each entry: context, options, decision, why, trade-offs. Newest at the bottom.
   - Plain SVG + CSS, no animation library: SVG `<animateMotion>` for the dots, CSS keyframes for the glow. Both are off with "reduce motion".
 - **Options considered:** Framer Motion (smoother layout transitions, one more dependency), React Flow (zoom/drag node graphs; too much for six fixed nodes). Showing each worker's reasoning text was left out: it would need a new event and prompt-adjacent changes checked by evals.
 - **Trade-off:** The diagram has fixed positions, so a new agent means editing coordinates. On narrow screens it scrolls sideways.
+
+## D43. Tracing with Langfuse, optional and wired in one place
+**Context:** our `usage` list gives tokens and cost per agent, but not what happened inside a run: which prompt an agent got, what it answered, which tool call was slow. Debugging a wrong RCA meant reading the event log by hand.
+
+**Options:**
+1. Langfuse Cloud through its LangChain callback.
+2. Self-hosted Langfuse in Docker (v3+ needs its own Postgres, ClickHouse, Redis and object storage).
+3. LangSmith.
+4. OpenTelemetry + Jaeger.
+
+**Chosen:** 1. `investigator/tracing.py` builds the run config: a `CallbackHandler` plus metadata, the session id (the investigation id) and a tag. `investigate()` merges it into the graph's config, so the CLI, API and evals are all traced without touching agent code. It flushes after every run, off the event loop.
+
+**Why:**
+- No new services on the laptop; the free tier is enough.
+- The callback sees every LangGraph node, model call and tool.
+- Open source, so a company could self-host the same thing.
+
+**Rules:**
+- Off unless both keys are set. Test settings force it off, so tests and CI never send data.
+- Tracing errors are logged, never raised: an investigation must not fail because Langfuse is down.
+- The investigation id is the session id, so a run resumed after a crash appears in the same session.
+- Only spans from Langfuse's own tracer (our callback) are exported (`should_export_span=is_langfuse_span`). The Anthropic SDK emits its own OpenTelemetry span per API call; the default filter exported those too, as one empty stand-alone trace per model call (found on the first live run).
+
+**Trade-offs:**
+- Prompts and tool results (sandbox logs and metrics) leave the machine. Fine for a sandbox; in a real company you'd self-host or mask (`mask_otel_spans`).
+- Our own `usage` and cost stay the source of truth for the UI and evals; Langfuse duplicates them for exploration. Langfuse's cost figures come from its own price table and may differ slightly.
+- A flush after each run adds a short wait at the end (in a thread, so the API stays responsive).
