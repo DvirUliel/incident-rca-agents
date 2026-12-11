@@ -16,20 +16,9 @@ The [results](#results) explain how each study was run, what it showed, and its 
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A[Alert] --> P[Planner<br/>hypotheses + tasks]
-    P -->|Send, one task each| W
-    subgraph W [Workers, in parallel]
-        direction TB
-        L[Logs agent<br/>LogQL on Loki]
-        M[Metrics agent<br/>PromQL on Prometheus]
-        D[Deploy agent<br/>deploy history + diffs]
-    end
-    W -->|findings + evidence| J[Judge<br/>re-runs every cited query]
-    J -.->|needs more, at most 2 rounds| W
-    J -->|accept| R[Reporter<br/>root cause, timeline, fix]
-```
+<p align="center">
+  <img src="docs/how-it-works.svg" alt="An alert goes to the Planner, which gives a task each to three workers running in parallel: Logs (LogQL on Loki), Metrics (PromQL on Prometheus) and Deploy (deploy history and diffs). Their findings go to the Judge, which re-runs every cited query and either sends the workers back for more, at most 2 rounds, or accepts and passes to the Reporter." width="100%">
+</p>
 
 - **Planner** (Claude Sonnet): reads the alert and the service map, then writes hypotheses and one task per specialist.
 - **Workers** (Claude Haiku): each runs a tool loop with a few read-only tools. Each has a tool-call limit, a timeout and retries. A failed worker returns `status=failed` and the investigation goes on without it.
