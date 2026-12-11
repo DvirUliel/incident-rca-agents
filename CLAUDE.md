@@ -51,7 +51,7 @@ Python 3.12, uv, LangGraph, langchain-anthropic, FastAPI, Pydantic v2, Postgres,
 - Evals (Phase 3): `uv run python -m evals.runner [--only <scenario>...] [--repeat N] [--label name]` (real API, ~$0.08 per setup per scenario and ~7 min per scenario with the 300s cooldown; results in `evals/results/`)
 - Comparison study (Phase 7): add `--setups full no_judge single_agent` (all setups run against one injected incident); `--split tuned|held_out|hard` picks a scenario set (D46, D48)
 - Replay demo (Phase 8, static, no API key): `cd ui && npm run dev:demo` (dev) / `npm run build:demo` (output `ui/dist`); re-export recorded runs with `uv run python -m evals.demo` (writes `ui/public/demo/`, refuses anything that looks like a key) (D50)
-- Releases: Cloudflare Pages deploys the demo from the `production` branch; `main` is development. A release is a merge of `main` into `production`.
+- Releases: Cloudflare Pages deploys the demo (https://incident-rca-agents.pages.dev) from the `production` branch; `main` is development. A release is a merge of `main` into `production`.
 
 ## Workflow rules
 - Work one phase at a time, in the order in `PLAN.md`. Don't start the next phase until I confirm the current one works.

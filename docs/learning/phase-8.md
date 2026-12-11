@@ -1,7 +1,7 @@
 # Phase 8: Public replay demo
 
 ## What we built
-A static website that replays real recorded investigations and shows the studies' results. It costs $0, has no server, calls no model and holds no API key.
+A static website that replays real recorded investigations and shows the studies' results. Live at https://incident-rca-agents.pages.dev. It costs $0, has no server, calls no model and holds no API key.
 
 ```
 evals/results/*.json ──► evals/demo.py ──► ui/public/demo/        (committed)

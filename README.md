@@ -12,7 +12,7 @@ Accuracy is measured, not assumed: a sandbox of microservices has 25 fault scena
 
 The [results](#results) explain how each study was run, what it showed, and its weak spots.
 
-**Replay demo:** a static site replays 53 recorded investigations side by side and shows the studies' results. It has no server and calls no model, so it needs no API key. See [Replay demo](#replay-demo).
+**[Replay demo](https://incident-rca-agents.pages.dev):** a static site replays 53 recorded investigations side by side and shows the studies' results. It has no server and calls no model, so it needs no API key. See [Replay demo](#replay-demo).
 
 ## How it works
 
@@ -222,6 +222,8 @@ Every decision is logged in [`docs/learning/decisions.md`](docs/learning/decisio
 - **Types generated from the backend:** the UI's TypeScript types come from the FastAPI OpenAPI schema, and CI fails if they drift.
 
 ## Replay demo
+
+**Live at https://incident-rca-agents.pages.dev**
 
 The public demo ([D50](docs/learning/decisions.md)) is a static site: recorded runs exported as JSON and replayed by the same React components the live UI uses.
 
