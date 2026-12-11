@@ -1,0 +1,32 @@
+--- a/orders_service/money.py
++++ b/orders_service/money.py
+@@ -0,0 +1,9 @@
++from decimal import Decimal
++
++
++def to_minor_units(amount: float) -> int:
++    """Store and send money as integer cents, so float rounding can't lose a cent."""
++    return int((Decimal(str(amount)) * 100).quantize(Decimal(1)))
++
++
++MINOR_UNITS_PER_UNIT = 100
+--- a/orders_service/main.py
++++ b/orders_service/main.py
+@@ -12,6 +12,7 @@ from sandbox_common.downstream import call_downstream
+ 
+ from orders_service.config import OrdersSettings
+ from orders_service.db import PoolExhaustedError, acquire, register_pool_metrics
++from orders_service.money import to_minor_units
+ from orders_service.migrations import migrate
+ 
+@@ -84,7 +85,9 @@ async def create_order(order: OrderIn, request: Request) -> Order:
+     # The connection goes back to the pool before calling payments, so a slow payments
+     # service can't also tie up the database.
+ 
+-    charge = ChargeRequest(order_id=order_id, amount=order.amount, currency=order.currency)
++    charge = ChargeRequest(
++        order_id=order_id, amount=to_minor_units(order.amount), currency=order.currency
++    )
+     response = await call_downstream(
+         request.app.state.http,
+         "payments",

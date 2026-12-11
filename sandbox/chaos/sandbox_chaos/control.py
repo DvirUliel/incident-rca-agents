@@ -40,8 +40,8 @@ def inject(name: str) -> list[str]:
                 f"{SERVICE_URLS[call.service]}{call.path}", json=call.body
             ).raise_for_status()
             done.append(f"{call.service}{call.path} <- {call.body}")
-    if scenario.deploy:
-        record = record_deploy(scenario.deploy)
+    for deploy in scenario.deploys:
+        record = record_deploy(deploy)
         done.append(f"deploy recorded: {record['id']} {record['service']} {record['version']}")
     for container in scenario.stop:
         _compose("stop", container)

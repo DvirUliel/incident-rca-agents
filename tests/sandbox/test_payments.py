@@ -3,7 +3,7 @@ from time import perf_counter
 
 import pytest
 from fastapi.testclient import TestClient
-from payments_service.main import app
+from payments_service.main import app, provider_rate_limit, settings
 from sandbox_common.chaos import chaos
 from sandbox_common.release import release
 
@@ -134,3 +134,49 @@ def test_fraud_check_adds_time_outside_the_provider_call(client: TestClient) -> 
 
     assert response.status_code == 200
     assert perf_counter() - start >= 0.1
+
+
+def test_charges_over_the_single_charge_limit_are_rejected_and_logged(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level("WARNING"):
+        response = client.post("/charge", json={**CHARGE, "amount": settings.max_charge_amount + 1})
+
+    assert response.status_code == 422
+    assert "charge rejected: amount exceeds single-charge limit" in caplog.messages
+
+
+def test_provider_rate_limit_rejects_bursts_beyond_the_allowance(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level("ERROR"):
+        statuses = [client.post("/charge", json=CHARGE).status_code for _ in range(20)]
+
+    # Normal latency is too short to refill much, so the burst allowance runs out.
+    assert statuses[: settings.provider_rate_burst] == [200] * settings.provider_rate_burst
+    assert 502 in statuses
+    assert "payment provider rate limited the request" in caplog.messages
+
+
+def test_rate_limit_refills_on_reset(client: TestClient) -> None:
+    for _ in range(settings.provider_rate_burst):
+        assert provider_rate_limit.allow()
+    client.post("/admin/reset")
+    assert provider_rate_limit.allow()
+
+
+def test_connection_per_charge_adds_latency_outside_the_provider_metric(
+    client: TestClient,
+) -> None:
+    client.put("/admin/chaos", json={"provider_connect_ms": 300})
+    start = perf_counter()
+    assert client.post("/charge", json=CHARGE).status_code == 200
+    elapsed = perf_counter() - start
+
+    assert elapsed >= 0.3
+    # Every provider call so far is still in the fast buckets: the metric doesn't see the wait.
+    metrics = dict(
+        line.rsplit(" ", 1) for line in client.get("/metrics").text.splitlines() if " " in line
+    )
+    fast = metrics['payment_provider_duration_seconds_bucket{le="0.25"}']
+    assert fast == metrics["payment_provider_duration_seconds_count"]

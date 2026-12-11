@@ -33,6 +33,14 @@ class ChaosState(BaseModel):
     provider_auth_error: bool = False
     # payments: release 1.5.0 scores each charge for fraud with CPU-bound code on the event loop
     fraud_check_ms: int = Field(default=0, ge=0)
+    # orders: release 3.11.0 sends amounts to payments in cents but payments expects units
+    amount_in_cents: bool = False
+    # orders: release 3.12.0 calls payments twice per order (a refactor left the old call in)
+    duplicate_charge_calls: bool = False
+    # orders: publishing order events to analytics fails; logged as errors, orders still succeed
+    analytics_errors: bool = False
+    # payments: release 1.6.1 opens a new provider connection per charge (TLS handshake each time)
+    provider_connect_ms: int = Field(default=0, ge=0)
 
 
 class ChaosUpdate(BaseModel):
@@ -49,6 +57,10 @@ class ChaosUpdate(BaseModel):
     payments_timeout_ms: int | None = Field(default=None, ge=0)
     provider_auth_error: bool | None = None
     fraud_check_ms: int | None = Field(default=None, ge=0)
+    amount_in_cents: bool | None = None
+    duplicate_charge_calls: bool | None = None
+    analytics_errors: bool | None = None
+    provider_connect_ms: int | None = Field(default=None, ge=0)
 
 
 class ReleaseUpdate(BaseModel):

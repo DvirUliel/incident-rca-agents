@@ -1,11 +1,11 @@
 import asyncio
 import logging
 import random
-from time import perf_counter
+from time import monotonic, perf_counter
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 from prometheus_client import Counter, Histogram
 from pydantic import BaseModel, Field
@@ -29,6 +29,32 @@ provider_errors_total = Counter(
 )
 
 app = create_app("payments", settings)
+
+
+class RateLimiter:
+    """Token bucket, standing in for the rate limit the provider enforces on our account."""
+
+    def __init__(self, rate_per_s: float, burst: int) -> None:
+        self.rate_per_s = rate_per_s
+        self.burst = burst
+        self.refill()
+
+    def refill(self) -> None:
+        self._tokens = float(self.burst)
+        self._updated = monotonic()
+
+    def allow(self) -> bool:
+        now = monotonic()
+        self._tokens = min(self.burst, self._tokens + (now - self._updated) * self.rate_per_s)
+        self._updated = now
+        if self._tokens < 1:
+            return False
+        self._tokens -= 1
+        return True
+
+
+provider_rate_limit = RateLimiter(settings.provider_rate_limit_per_s, settings.provider_rate_burst)
+chaos.on_reset(provider_rate_limit.refill)
 
 
 class ProviderError(Exception):
@@ -56,6 +82,16 @@ class ChargeResponse(BaseModel):
 @app.post("/charge")
 async def charge(request: ChargeRequest) -> ChargeResponse:
     currency = resolve_currency(request)
+    if request.amount > settings.max_charge_amount:
+        logger.warning(
+            "charge rejected: amount exceeds single-charge limit",
+            extra={
+                "order_id": request.order_id,
+                "amount": request.amount,
+                "limit": settings.max_charge_amount,
+            },
+        )
+        raise HTTPException(status_code=422, detail="amount exceeds single-charge limit")
     if chaos.state.deprecation_warnings:
         logger.warning(
             "provider API v1 is deprecated and will be removed on 2027-03-01, migrate to v2",
@@ -63,6 +99,11 @@ async def charge(request: ChargeRequest) -> ChargeResponse:
         )
     if chaos.state.fraud_check_ms:
         score_fraud(chaos.state.fraud_check_ms / 1000)
+    if chaos.state.provider_connect_ms:
+        # Release 1.6.1 builds a new HTTP client per charge, so every charge pays for a fresh
+        # TLS handshake. It happens before the provider call, so the provider latency metric
+        # doesn't include it: only this service's own request duration shows it.
+        await asyncio.sleep(chaos.state.provider_connect_ms / 1000)
     provider_s = await call_provider()
 
     charge_id = f"ch_{uuid4().hex[:12]}"
@@ -102,6 +143,13 @@ async def call_provider() -> float:
     delay += chaos.state.provider_latency_ms / 1000
     await asyncio.sleep(delay)
     provider_duration_seconds.observe(delay)
+    if not provider_rate_limit.allow():
+        provider_errors_total.inc()
+        logger.error(
+            "payment provider rate limited the request",
+            extra={"provider_status": 429, "provider_ms": round(delay * 1000)},
+        )
+        raise ProviderError
     if chaos.state.provider_auth_error:
         provider_errors_total.inc()
         logger.error(

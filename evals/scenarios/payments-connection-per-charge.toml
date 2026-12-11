@@ -1,0 +1,10 @@
+# Hard (D48): latency inside payments that the provider latency metric doesn't show.
+fault = "payments-connection-per-charge"
+split = "hard"
+alert = "Checkout p95 latency on gateway above 800ms (SLO 500ms)"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["payments"]
+categories = ["code_change"]
+mechanism = "payments 1.6.1 creates a new HTTP client for every charge, so each charge pays for a new connection and TLS handshake (about 700ms) before the provider is even called; the provider itself is not slower, and the orders 3.11.2 logging deploy is unrelated"

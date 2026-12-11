@@ -1,0 +1,19 @@
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -6,7 +6,7 @@ requires-python = ">=3.12"
+ dependencies = [
+     "fastapi>=0.115",
+-    "payprovider-sdk==4.1.3",
++    "payprovider-sdk==4.2.0",
+     "prometheus-client>=0.21",
+     "pydantic>=2.9",
+     "uvicorn>=0.32",
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,3 +1,8 @@
++## 1.6.2
++
++- Upgrade payprovider-sdk to 4.2.0. The SDK's changelog lists only type hint fixes and a
++  new optional `metadata` argument, which we don't use.
++
+ ## 1.6.1

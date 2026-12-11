@@ -397,3 +397,33 @@ Each entry: context, options, decision, why, trade-offs. Newest at the bottom.
 4. Run more samples, so a gap of 2–3 runs means something.
 
 **Trade-offs:** an honest negative result is less flashy than "97% accuracy", but it's the result that holds up in an interview. It also shows the eval harness works: it found a training-score effect, a prompt blind spot and a flaw in its own method.
+
+## D48. Study 2: hard scenarios, to find where one agent stops being enough
+**Context:** Study 1 (D47) couldn't tell the setups apart. Its scenarios have one clean cause each, so a single agent found the answer in a few queries (13s and about 3 pieces of evidence per run on average). That shows the scenarios were too easy for this question, not that specialists never help. A multi-agent design should pay off when an agent's first plausible story is wrong and only a second source shows it. Study 1 never tested that. The budget is about $5.
+
+**Chosen:**
+- **5 hard scenarios** (`HARD` in `scenarios.py`, `split = "hard"`), each built around a decoy and a cause that needs more than one source to confirm:
+  - `release-train-amount-units`: three services deploy together. Orders 3.11.0 sends amounts in cents, so payments rejects large charges and overcharges the rest. The errors are in payments and so is the most recent deploy, but the cause is in orders.
+  - `duplicate-charge-calls`: orders 3.12.0 calls payments twice per order. The doubled traffic hits the provider's rate limit, which looks like a provider outage. A payments SDK upgrade lands at the same time.
+  - `provider-slow-with-slow-queries`: the provider slows to about 2s and charges time out. An orders query slows a little at the same time, but it's a side issue.
+  - `provider-errors-in-noise`: the provider fails 20% of charges, while orders logs harmless analytics errors on every order, more of them than the real errors.
+  - `payments-connection-per-charge`: payments 1.6.1 opens a new provider connection per charge. The provider latency metric doesn't include it, so the provider looks healthy and the slowness is inside payments. An orders logging deploy lands at the same time.
+- **New sandbox behaviour to support them:**
+  - Four chaos flags: `amount_in_cents`, `duplicate_charge_calls`, `analytics_errors`, `provider_connect_ms`.
+  - Two provider rules that are always on: a single-charge limit of 10,000, and a rate limit of 6/s with a burst of 8. Normal traffic, about 4 charges/s with amounts of 5–300, never hits either.
+  - Scenarios can record several deploys with one timestamp (`deploys` list), like a release train. The real one is recorded first, so it isn't the most recent.
+- **Same setups, same frozen prompts.** Only the incidents change. They're written and checked live before any agent runs, then frozen. We run once and report whatever comes out. Changing tasks until multi-agent wins would make the result meaningless.
+- **Fix Study 1's method flaw:** the default cooldown goes from 90s to 300s, longer than the agents' default 5-minute lookback before the alert. The previous incident has then aged out of every default query window.
+- **Record each run's timeline** (`EvalRun.events`, with seconds since start) so Study 2's runs can be replayed in the Phase 8 demo at no extra cost.
+
+**Options considered:**
+- **A bigger sandbox with more services:** closer to where multi-agent designs are expected to help, but it's days of work, and every run would cost more.
+- **Incidents with two real causes:** more realistic, but the report and scoring assume one root cause, so grading would get ambiguous.
+- **Background noise that is always on:** it would also change the tuned and held-out scenarios and break comparison with Study 1. So the noise only starts with the hard scenario.
+- **Tightening the single agent's budget:** it would make the single agent lose for a reason we chose, not one the task forced.
+
+**Trade-offs and weak spots:**
+- The hard set is designed on purpose to stress the single agent's tendency to stop early. It's a stress test, not a sample of typical incidents, and the write-up must say so.
+- The same author wrote the decoys and the prompts.
+- 5 scenarios × 2 runs = 10 runs per setup. Only a large gap would mean anything.
+- Version metrics change at the moment of injection for every deploy in a scenario, so timing alone can't single out the bad deploy. That's intended.

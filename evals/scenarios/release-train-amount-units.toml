@@ -1,0 +1,10 @@
+# Hard (D48): three deploys in one release train; the bad one isn't in the service that errors.
+fault = "release-train-amount-units"
+split = "hard"
+alert = "orders: more than half of POST /orders failing with payment_failed"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["orders"]
+categories = ["code_change"]
+mechanism = "orders 3.11.0 sends charge amounts to payments in cents while payments expects whole units, so amounts are 100 times too large: charges over the 10,000 single-charge limit are rejected and the rest overcharge customers; the payments 1.6.0 and gateway 2.6.0 deploys in the same release are unrelated"

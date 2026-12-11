@@ -3,6 +3,7 @@
 uv run python -m evals.runner                       # all scenarios once
 uv run python -m evals.runner --only postgres-down  # a subset
 uv run python -m evals.runner --split held_out      # only the held-out test set
+uv run python -m evals.runner --split hard          # the hard set (D48)
 uv run python -m evals.runner --repeat 3 --label baseline
 uv run python -m evals.runner --setups full no_judge single_agent --label compare
 
@@ -18,16 +19,18 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import get_args
+from time import monotonic
+from typing import Any, get_args
 
 from langchain_core.language_models import BaseChatModel
 from sandbox_chaos import control
 
 from evals.audit import audit_evidence
-from evals.report import EvalReport, EvalRun, to_markdown
+from evals.report import EvalReport, EvalRun, RecordedEvent, to_markdown
 from evals.scenario import EvalScenario, Split, load_scenarios
 from evals.scoring import grade_explanation, score
 from investigator.config import Pipeline, Settings, get_settings
+from investigator.events import from_stream
 from investigator.graph.llm import MissingApiKeyError, chat_model
 from investigator.pricing import cost_usd
 from investigator.run import investigate
@@ -88,8 +91,14 @@ async def _investigate(
     run: EvalRun, scenario: EvalScenario, fired_at: datetime, settings: Settings
 ) -> None:
     setup_settings = settings.model_copy(update={"pipeline": run.setup})
+    start = monotonic()
+
+    async def record(mode: str, chunk: Any) -> None:
+        at_s = round(monotonic() - start, 2)
+        run.events += [RecordedEvent(at_s=at_s, event=e) for e in from_stream(mode, chunk)]
+
     try:
-        run.result = await investigate(scenario.alert, fired_at, setup_settings)
+        run.result = await investigate(scenario.alert, fired_at, setup_settings, record)
         # Checked while the fault is still injected, like the Judge does during a run.
         run.checks = await audit_evidence(run.result, setup_settings)
     except Exception as exc:
@@ -172,7 +181,8 @@ def main() -> None:
     parser.add_argument("--only", nargs="+", metavar="SCENARIO", help="run only these")
     parser.add_argument("--split", choices=get_args(Split), help="run only this split (D46)")
     parser.add_argument("--repeat", type=int, default=1, help="runs per scenario")
-    parser.add_argument("--cooldown", type=int, default=90, help="seconds healthy before inject")
+    # Longer than how far back the agents look, so the previous incident has aged out (D48).
+    parser.add_argument("--cooldown", type=int, default=300, help="seconds healthy before inject")
     parser.add_argument("--label", default="run", help="name for the results files")
     parser.add_argument(
         "--setups",
