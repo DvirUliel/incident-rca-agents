@@ -1,9 +1,13 @@
-import { FINISHED, WORKERS, isSpecialist, type Finding, type WorkerKind } from '../api/types'
+import { FINISHED, WORKERS, isSpecialist, type WorkerKind } from '../api/types'
 import type { Timeline } from './timeline'
 
-export type AgentId = 'planner' | WorkerKind | 'judge' | 'reporter'
+export type AgentId = 'planner' | WorkerKind | 'generalist' | 'judge' | 'reporter'
 
-export const AGENT_NAMES: Record<AgentId | Finding['worker'], string> = {
+// Which graph ran (D44). The diagram draws only that graph's agents. "no_judge" only
+// appears in recorded runs: the team without the Judge.
+export type Shape = 'full' | 'no_judge' | 'single_agent'
+
+export const AGENT_NAMES: Record<AgentId, string> = {
   planner: 'Planner',
   logs: 'Logs',
   metrics: 'Metrics',
@@ -21,6 +25,8 @@ export type Edge = { from: AgentId; to: AgentId; state: EdgeState }
 export type Assignment = { round: number; objective: string }
 
 export type Flow = {
+  shape: Shape
+  // Agents not in this shape stay idle and aren't drawn.
   agents: Record<AgentId, AgentState>
   edges: Edge[]
   // The agent the run is busy with, so the detail panel can follow it.
@@ -37,7 +43,8 @@ function running(timeline: Timeline): boolean {
   return timeline.status !== null && !FINISHED.has(timeline.status)
 }
 
-export function buildFlow(timeline: Timeline): Flow {
+export function buildFlow(timeline: Timeline, shape: Shape = 'full'): Flow {
+  if (shape === 'single_agent') return singleAgentFlow(timeline)
   const isRunning = running(timeline)
   const planned = timeline.hypotheses.length > 0
   const assignments = assignmentsOf(timeline)
@@ -69,24 +76,41 @@ export function buildFlow(timeline: Timeline): Flow {
 
   // One Judge round per batch of work: the Planner's, plus one per verdict that sent work back.
   const batches = 1 + timeline.judgeRounds.filter((r) => r.verdict.follow_ups.length > 0).length
-  const judging = isRunning && !anyOpen && anyFinding && timeline.judgeRounds.length < batches
-  const reporting =
-    isRunning && !anyOpen && !judging && timeline.judgeRounds.length > 0 && timeline.report === null
+  const hasJudge = shape === 'full'
+  const judging = hasJudge && isRunning && !anyOpen && anyFinding && timeline.judgeRounds.length < batches
+  const ready = hasJudge ? timeline.judgeRounds.length > 0 : anyFinding
+  const reporting = isRunning && !anyOpen && !judging && ready && timeline.report === null
 
   const agents: Record<AgentId, AgentState> = {
     planner: planned ? 'done' : isRunning ? 'active' : 'idle',
     ...workers,
+    generalist: 'idle',
     judge: judging ? 'active' : timeline.judgeRounds.length > 0 ? 'done' : 'idle',
     reporter: reporting ? 'active' : timeline.report ? 'done' : 'idle',
   }
 
-  const edges: Edge[] = [
-    ...WORKERS.map((w): Edge => ({
+  const toPlanner = WORKERS.map((w): Edge => ({
       from: 'planner',
       to: w,
       // Dots only while the task is being handed over; after that the worker's glow shows it's busy.
       state: receiving[w] && currentRound[w] === 0 ? 'flowing' : planned ? 'done' : 'idle',
-    })),
+    }))
+  if (!hasJudge) {
+    // Without a Judge the findings go straight to the Reporter.
+    const edges = [
+      ...toPlanner,
+      ...WORKERS.map((w): Edge => ({
+        from: w,
+        to: 'reporter',
+        state: reporting && agents[w] !== 'idle' ? 'flowing' : timeline.report && agents[w] !== 'idle' ? 'done' : 'idle',
+      })),
+    ]
+    const focus = agents.reporter === 'active' ? 'reporter' : focusOf(timeline, agents)
+    return { shape, agents, edges, focus, assignments }
+  }
+
+  const edges: Edge[] = [
+    ...toPlanner,
     ...WORKERS.map((w): Edge => ({
       from: w,
       to: 'judge',
@@ -104,7 +128,40 @@ export function buildFlow(timeline: Timeline): Flow {
     { from: 'judge', to: 'reporter', state: reporting ? 'flowing' : timeline.report ? 'done' : 'idle' },
   ]
 
-  return { agents, edges, focus: focusOf(timeline, agents), assignments }
+  return { shape, agents, edges, focus: focusOf(timeline, agents), assignments }
+}
+
+const IDLE: Record<AgentId, AgentState> = {
+  planner: 'idle',
+  logs: 'idle',
+  metrics: 'idle',
+  deploy: 'idle',
+  generalist: 'idle',
+  judge: 'idle',
+  reporter: 'idle',
+}
+
+/** One agent with every tool, then the Reporter. */
+function singleAgentFlow(timeline: Timeline): Flow {
+  const isRunning = running(timeline)
+  const finding = timeline.lanes.generalist.findLast((item) => item.kind === 'finding')
+  const generalist: AgentState = finding
+    ? finding.finding.status === 'failed'
+      ? 'failed'
+      : 'done'
+    : isRunning
+      ? 'active'
+      : 'idle'
+  const reporting = isRunning && finding !== undefined && timeline.report === null
+  return {
+    shape: 'single_agent',
+    agents: { ...IDLE, generalist, reporter: reporting ? 'active' : timeline.report ? 'done' : 'idle' },
+    edges: [
+      { from: 'generalist', to: 'reporter', state: reporting ? 'flowing' : timeline.report ? 'done' : 'idle' },
+    ],
+    focus: 'generalist',
+    assignments: { logs: [], metrics: [], deploy: [] },
+  }
 }
 
 function assignmentsOf(timeline: Timeline): Record<WorkerKind, Assignment[]> {

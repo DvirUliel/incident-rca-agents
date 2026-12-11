@@ -152,8 +152,8 @@ As built (D30): `needs_more` sends the Judge's follow-up tasks straight to the w
   - Budget: $10 API credits in total. Pilot ~$0.5, 20 scenarios x 3 setups ~$4, second held-out repeat ~$2, the rest kept for overruns.
   - Output: per-setup accuracy, explanation, cost, time and rejected evidence, split into tuned vs held-out; a write-up with the honest limits (small n).
 - [ ] Phase 8: Public replay demo ($0 hosting)
-  - UI + API deployed on free tiers, serving recorded runs and the study's results; no LLM calls and no API key in the deployment.
-  - The lab API and live investigations stay local. CI/CD from main.
+  - A static site (D50) that replays recorded runs and shows the studies' results; no server, no LLM calls and no API key in the deployment. Cloudflare Pages, deployed from the `production` branch.
+  - The lab API and live investigations stay local. CI runs on every pull request; Cloudflare deploys when `production` changes.
 
 ## 8. Phases & time estimate
 

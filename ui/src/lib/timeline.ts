@@ -7,9 +7,8 @@ import type {
   Status,
   Task,
   TimelineItem,
-  WorkerKind,
+  ToolUser,
 } from '../api/types'
-import { isSpecialist } from '../api/types'
 
 export type LaneItem =
   | { kind: 'tool_call'; id: number; tool: string; args: Record<string, unknown>; ok: boolean }
@@ -27,19 +26,19 @@ export type Timeline = {
   error: string | null
   hypotheses: Hypothesis[]
   tasks: Task[]
-  lanes: Record<WorkerKind, LaneItem[]>
+  lanes: Record<ToolUser, LaneItem[]>
   judgeRounds: JudgeRound[]
   report: RCAReport | null
 }
 
-/** Folds the event list into what the page shows: one lane per worker, Judge rounds, report. */
+/** Folds the event list into what the page shows: one lane per agent with tools, Judge rounds, report. */
 export function buildTimeline(items: readonly TimelineItem[]): Timeline {
   const timeline: Timeline = {
     status: null,
     error: null,
     hypotheses: [],
     tasks: [],
-    lanes: { logs: [], metrics: [], deploy: [] },
+    lanes: { logs: [], metrics: [], deploy: [], generalist: [] },
     judgeRounds: [],
     report: null,
   }
@@ -54,7 +53,6 @@ export function buildTimeline(items: readonly TimelineItem[]): Timeline {
         timeline.tasks = item.tasks ?? [] // Older runs saved no tasks.
         break
       case 'worker.tool_call':
-        if (!isSpecialist(item.worker)) break
         timeline.lanes[item.worker].push({
           kind: 'tool_call',
           id: item.id,
@@ -64,7 +62,6 @@ export function buildTimeline(items: readonly TimelineItem[]): Timeline {
         })
         break
       case 'worker.finding':
-        if (!isSpecialist(item.finding.worker)) break
         timeline.lanes[item.finding.worker].push({ kind: 'finding', id: item.id, finding: item.finding })
         break
       case 'judge.verdict':
