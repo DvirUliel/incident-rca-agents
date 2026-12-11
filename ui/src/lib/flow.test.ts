@@ -89,4 +89,41 @@ describe('buildFlow', () => {
     expect(flow.focus).toBe('judge')
     expect(flow.edges.some((e) => e.state === 'flowing' || e.state === 'returning')).toBe(false)
   })
+
+  it('draws the team without a Judge: findings go straight to the Reporter', () => {
+    const workersDone = [...RUN.slice(0, 7), { type: 'worker.finding', finding: finding({ worker: 'metrics' }) }]
+    const flow = buildFlow(buildTimeline(items(workersDone as InvestigationEvent[])), 'no_judge')
+
+    expect(flow.agents).toMatchObject({ judge: 'idle', reporter: 'active' })
+    expect(flow.edges.some((e) => e.from === 'judge' || e.to === 'judge')).toBe(false)
+    expect(flow.edges.filter((e) => e.to === 'reporter').map((e) => e.state)).toEqual(['flowing', 'flowing', 'flowing'])
+  })
+})
+
+describe('buildFlow for the single agent', () => {
+  const single: InvestigationEvent[] = [
+    { type: 'status', status: 'running', error: null },
+    { type: 'worker.tool_call', worker: 'generalist', tool: 'loki_query', args: {}, ok: true },
+  ]
+  const singleFlow = (events: InvestigationEvent[]) => buildFlow(buildTimeline(items(events)), 'single_agent')
+
+  it('has one agent working from the start, with no Planner', () => {
+    const flow = singleFlow(single)
+
+    expect(flow.agents).toMatchObject({ generalist: 'active', planner: 'idle', reporter: 'idle' })
+    expect(flow.edges).toEqual([{ from: 'generalist', to: 'reporter', state: 'idle' }])
+    expect(flow.focus).toBe('generalist')
+  })
+
+  it('hands its finding to the Reporter, then ends', () => {
+    const found: InvestigationEvent[] = [
+      ...single,
+      { type: 'worker.finding', finding: finding({ worker: 'generalist' }) },
+    ]
+    expect(singleFlow(found).agents).toMatchObject({ generalist: 'done', reporter: 'active' })
+
+    const ended = singleFlow([...found, RUN[8]!, RUN[9]!])
+    expect(ended.agents.reporter).toBe('done')
+    expect(ended.edges[0]?.state).toBe('done')
+  })
 })

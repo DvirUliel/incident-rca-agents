@@ -1,8 +1,7 @@
-import type { InvestigationDetail } from '../api/types'
+import type { InvestigationResult } from '../api/types'
 import { seconds, thousands, usd } from '../lib/format'
 
-export function RunFooter({ detail }: { detail: InvestigationDetail | null }) {
-  const result = detail?.result
+export function RunFooter({ result }: { result: InvestigationResult | null }) {
   if (!result) {
     return (
       <footer className="footer">

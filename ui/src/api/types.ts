@@ -19,9 +19,10 @@ export type JudgeReview = Schemas['JudgeReview']
 export type LLMCall = Schemas['LLMCall']
 
 export type Status = InvestigationSummary['status']
-// The specialists the diagram draws. The API also knows a 'generalist', the single agent of
-// the comparison study, which only runs from the eval runner and never through the UI.
-export type WorkerKind = Exclude<Finding['worker'], 'generalist'>
+// Every agent that makes tool calls: the three specialists, and the 'generalist', the single
+// agent of the comparison study (only in recorded runs; the live API always runs the team).
+export type ToolUser = Finding['worker']
+export type WorkerKind = Exclude<ToolUser, 'generalist'>
 export type EventType = InvestigationEvent['type']
 
 /** An event plus the id the server saved it under (the SSE id). */

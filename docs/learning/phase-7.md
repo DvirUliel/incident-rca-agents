@@ -70,7 +70,7 @@ uv run chaos inject orders-table-lock && uv run chaos reset                # see
 
 1. **On most incidents one agent matched the multi-agent design**, 2–4× faster. The sandbox is small, and the evidence is usually a couple of queries away, even with decoys (Study 2).
 2. **Multi-agent wins when the obvious answer is wrong** (Study 3). With Postgres down, the single agent stopped after 3–4 queries and blamed orders. The specialists searched wider and found Postgres shutting down. The win comes from breadth; the Judge stepped in once in 6 runs.
-3. **Multi-agent was cheaper:** Haiku workers plus Sonnet planning cost about half of one Sonnet agent.
+3. **Cost depends on the Judge:** without it, Haiku workers plus Sonnet planning cost about half of one Sonnet agent. With it, about the same in Study 1 ($0.074–0.078 against $0.070–0.085) and 30% less in Study 2 ($0.065 against $0.094).
 4. **A shared blind spot:** no setup read Postgres's own logs, so `orders-table-lock` failed in all 6 runs.
 5. **A method flaw in Study 1:** the 90-second cooldown let signals leak between incidents, which caused 3 of No Judge's 6 failures. Fixed in Studies 2 and 3 with 300 seconds.
 6. **Quoting improved:** rejected evidence fell from 11% to 4%.
@@ -81,7 +81,7 @@ uv run chaos inject orders-table-lock && uv run chaos reset                # see
    Mostly no, with one clear exception. On 24 of 25 scenarios, one Sonnet agent with the same tools was as accurate and 2–4× faster. The exception is Postgres going down: the errors show up in orders, and the single agent blamed orders in 5 of 6 runs after 3–4 queries. The multi-agent setup searched logs, metrics and deploys in parallel, found "the database system is shutting down", and got 6 of 6. So multi-agent pays off when the first plausible answer is wrong and a wider search is needed to find the real one.
 
 2. **Then why keep the multi-agent design?**
-   Three reasons. It's more robust when the obvious story is wrong, which is exactly when an RCA matters most. It's cheaper: cheap workers with a strong planner cost about half of one strong agent. And it leaves a much bigger record of checked evidence. The cost is latency, 30–40s against 15s, which is fine for an incident report. If I could choose per alert, I'd start with one agent and escalate to the full pipeline when its evidence is thin.
+   Three reasons. It's more robust when the obvious story is wrong, which is exactly when an RCA matters most. It can be cheaper: cheap workers with a strong planner cost about half of one strong agent without the Judge, and up to 30% less with it. And it leaves a much bigger record of checked evidence. The cost is latency, 30–40s against 15s, which is fine for an incident report. If I could choose per alert, I'd start with one agent and escalate to the full pipeline when its evidence is thin.
 
 3. **How did you make the comparison fair?**
    Same incident: one injection, all setups at once, same alert time. Same Reporter. Same tools, and the single agent got the workers' combined budget. The single agent used the strong model, so it wasn't a strawman. The same evidence check ran for every setup, as a measurement only. Held-out scenarios were written and checked before any agent ran, and the prompts were frozen with a git tag.

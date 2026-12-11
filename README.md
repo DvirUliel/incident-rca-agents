@@ -7,23 +7,27 @@ You give it an alert like "High 5xx error rate on gateway POST /checkout". A Pla
 Accuracy is measured, not assumed: a sandbox of microservices has 25 fault scenarios with known root causes, and an eval runner scores the agents against them.
 
 **Results:** the right root cause in 16 of 20 runs on held-out scenarios the prompts were never tuned on, and 15 of 15 on scenarios built with decoys. About $0.07 and 40 seconds per investigation. Three studies then compared the multi-agent design with a single agent that has the same tools:
-- **When the answer is a query or two away, one agent is enough.** It matched the multi-agent design and was 2–4× faster. The multi-agent design cost about half as much at the same accuracy, because its workers run on a cheaper model.
+- **When the answer is a query or two away, one agent is enough.** It matched the multi-agent design and was 2–4× faster. Cost depends on the Judge: without it, the multi-agent design cost about half as much, because its workers run on a cheaper model; with it, about the same in Study 1 and 30% less in Study 2.
 - **When the obvious answer is wrong, multi-agent wins.** With Postgres down, the errors show up in orders. The single agent stopped after 3–4 queries and blamed orders in 5 of 6 runs. The parallel specialists searched wider, found Postgres shutting down, and got it right in 6 of 6.
 
 The [results](#results) explain how each study was run, what it showed, and its weak spots.
+
+**Replay demo:** a static site replays 53 recorded investigations side by side and shows the studies' results. It has no server and calls no model, so it needs no API key. See [Replay demo](#replay-demo).
 
 ## How it works
 
 ```mermaid
 flowchart LR
     A[Alert] --> P[Planner<br/>hypotheses + tasks]
-    P -->|Send| L[Logs agent<br/>LogQL on Loki]
-    P -->|Send| M[Metrics agent<br/>PromQL on Prometheus]
-    P -->|Send| D[Deploy agent<br/>deploy history + diffs]
-    L --> J[Judge<br/>re-runs every cited query]
-    M --> J
-    D --> J
-    J -->|needs more, at most 2 rounds| L & M & D
+    P -->|Send, one task each| W
+    subgraph W [Workers, in parallel]
+        direction TB
+        L[Logs agent<br/>LogQL on Loki]
+        M[Metrics agent<br/>PromQL on Prometheus]
+        D[Deploy agent<br/>deploy history + diffs]
+    end
+    W -->|findings + evidence| J[Judge<br/>re-runs every cited query]
+    J -.->|needs more, at most 2 rounds| W
     J -->|accept| R[Reporter<br/>root cause, timeline, fix]
 ```
 
@@ -137,7 +141,7 @@ Study 1 couldn't tell the setups apart, so I built 5 scenarios meant to trip up 
 
 **What it showed:**
 - **The decoys didn't work on any setup.** In every scenario the decisive clue was one or two queries away: three had the bug in a deploy diff, two had one clear metric. A strong model checks the diffs and the metric before answering. The scenarios were hard for a careless reader, not for a careful one.
-- **The multi-agent design was about half the cost at the same accuracy.** Its workers run on Haiku, and only planning, judging and writing use Sonnet. The single agent uses Sonnet for everything.
+- **The multi-agent design was cheaper at the same accuracy:** $0.065 per run with the Judge and $0.045 without, against $0.094 for the single agent. Its workers run on Haiku, and only planning, judging and writing use Sonnet. The single agent uses Sonnet for everything. (In Study 1 the full design and the single agent cost about the same.)
 - **It wasn't designed well, and I'd do it differently.** I should have screened each scenario cheaply with the single agent alone, and only run all three setups on the ones it failed. The full run cost about $3 to learn that the set was too easy.
 
 Full results: [`evals/results/20261211-102351-study2.md`](evals/results/20261211-102351-study2.md).
@@ -166,7 +170,7 @@ Full results: [`evals/results/20261211-145600-study3-postgres.md`](evals/results
 
 - **Use one agent by default.** On 24 of the 25 scenarios, one strong agent did at least as well as the multi-agent design and was 2–4× faster.
 - **Use multi-agent where the first plausible answer is likely wrong** and being wrong is costly. Parallel specialists don't stop at the first story, and the one time that mattered (Postgres down, errors in orders) it was the difference between 6/6 and 1/6.
-- **Multi-agent can also be the cheaper option.** Cheap workers plus a strong planner cost about half of one strong agent at the same accuracy, but answer about 2× slower.
+- **Multi-agent can also be the cheaper option.** Cheap workers plus a strong planner cost about half of one strong agent without the Judge. With the Judge it cost about the same in Study 1 and 30% less in Study 2. Either way it answers 2–4× slower.
 - **The limit of this test system:** with 3 services the evidence is rarely far away. A bigger system with more services and noisier telemetry is where these results would need checking.
 
 ## Run it
@@ -201,6 +205,13 @@ uv run python -m evals.runner --split held_out --setups full no_judge single_age
 uv run python -m evals.runner --split hard --setups full single_agent   # the decoy scenarios
 ```
 
+**Replay demo** (no API key, no Docker):
+```bash
+cd ui && npm install && npm run dev:demo  # http://localhost:5173, the static demo
+npm run build:demo                        # the files Cloudflare Pages serves, in ui/dist
+uv run python -m evals.demo               # re-export the recorded runs after a new study
+```
+
 **Tests and checks** (no API key needed; tests use fake models):
 ```bash
 docker compose up -d postgres rca-db      # for the integration tests
@@ -221,13 +232,23 @@ Every decision is logged in [`docs/learning/decisions.md`](docs/learning/decisio
 - **Events, not polling:** each step is saved as an event. The UI streams them over SSE, a dropped connection resumes from `Last-Event-ID`, and replay just shows the same events again.
 - **Types generated from the backend:** the UI's TypeScript types come from the FastAPI OpenAPI schema, and CI fails if they drift.
 
-## Deploying it for real (not done)
+## Replay demo
 
-This runs locally on purpose. A public demo would need:
+The public demo ([D50](docs/learning/decisions.md)) is a static site: recorded runs exported as JSON and replayed by the same React components the live UI uses.
 
-- **Where it would run:** the UI is static files, so a CDN like Vercel. The API, sandbox and observability stack would go on one small VM or container host, and Postgres would be managed. The lab API would not be public.
+- **Overview** explains the system and the study, with one button into the decisive incident.
+- **Incidents** lists every replayable incident. One incident replays every setup on one clock, so you can watch the team and the single agent work on the same fault; one run shows the full detail.
+- **Results** has the findings and the scores of all three studies.
+
+`evals/demo.py` writes the files. It exports only the listed studies, and it checks every file for key formats and for the actual key values in `.env` before writing any. `npm run build:demo` builds only the demo app, so the public bundle contains no code that calls the API. Cloudflare Pages deploys it from the `production` branch; `main` is for development.
+
+## Deploying the live system (not done)
+
+The demo only replays. Running live investigations publicly would need:
+
+- **Where it would run:** the API, sandbox and observability stack on one small VM or container host, with managed Postgres. The lab API would not be public.
 - **Before opening it up:** login, a rate limit per user, a daily spending cap on the Anthropic key, and the investigation concurrency limit (already in the API) kept low.
-- **Releases:** trunk-based, with CI on every pull request (already in place) and deploys from `main` by GitHub Actions. Secrets would live in GitHub Environments, never in the repo.
+- **Releases:** CI on every pull request (already in place) and deploys by GitHub Actions. Secrets would live in GitHub Environments, never in the repo.
 - **In a real company:** the sandbox would be replaced by the company's own Loki, Prometheus and CI/CD history, with read-only credentials. Alerts would arrive from Alertmanager webhooks instead of a form. Traces would go to a self-hosted Langfuse, so prompts and logs stay inside. A staging environment would run the eval suite before each release.
 
 ## Limitations
@@ -242,6 +263,7 @@ This runs locally on purpose. A public demo would need:
 - The held-out and hard scenarios were written by the same author (Claude) as the prompts, though before any agent ran on them.
 - The Judge's decision to ask for more is the model's call. It sometimes accepts while evidence for a side claim was rejected, and says so in the report.
 - The three studies took about 6 hours in total, mostly cooldowns, and cost about $12.60 in API credit.
-- No auth, so it's for local use only.
+- No auth, so live investigations are for local use only. The public demo only replays recordings.
+- The demo shows recordings of Studies 2 and 3 only; Study 1 didn't record timelines, so it appears as scores.
 
 See [PLAN.md](PLAN.md) for the build plan and phases.

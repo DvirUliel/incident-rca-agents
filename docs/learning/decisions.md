@@ -430,7 +430,7 @@ Each entry: context, options, decision, why, trade-offs. Newest at the bottom.
 
 **Result (Dec 11, commit `7a0a649`, tag `study2-freeze`, about $3.40 with the pilot):** every setup got every hard scenario right, 15/15 each. Mean cost was $0.065 (full), $0.045 (no Judge) and $0.094 (single agent). Mean time was 41s, 31s and 15s. The results file says `7a0a649-dirty` only because the pilot's results file was untracked at the time; no code changed after the tag.
 - **Why the decoys didn't work:** in every scenario the decisive clue was one or two queries away. In three it was a bug visible in a deploy diff, and in two it was one clear metric. A strong model reads the diffs and checks the metric before answering, so the decoys only fool an agent that doesn't check.
-- **What it did show:** multi-agent with cheap workers costs about half of one strong agent at the same accuracy.
+- **What it did show:** multi-agent with cheap workers costs less than one strong agent at the same accuracy: about half without the Judge, 30% less with it. (Corrected Dec 11: this line first said "about half" for both. In Study 1 the full design and the single agent cost about the same.)
 - **What I'd do differently:** screen each new scenario with the cheapest discriminating test first (the single agent alone, once), and only run every setup on scenarios it fails. Running everything at once cost about $3 to learn that the set was too easy.
 
 ## D49. Study 3: re-testing the one gap Study 1 found
@@ -450,3 +450,25 @@ Each entry: context, options, decision, why, trade-offs. Newest at the bottom.
 - It's one scenario, chosen after seeing results. The fresh runs make it a real test of that observation, but not proof that the pattern is general.
 - It's a tuned scenario, so the worker prompts may have been fitted to it, which could favour the multi-agent setups.
 - **The conclusion we claim:** one agent is enough when the answer is close at hand. Multi-agent earns its cost when the first plausible answer is wrong and only a wider search finds the real one.
+
+## D50. The public demo is a static site that replays recorded runs
+**Context:** the demo should show real investigations and the study results to anyone, at $0, with no API key in the deployment. PLAN.md said "UI + API on free tiers".
+
+**Options considered:**
+- **UI plus the API on a free tier** (Render, Fly.io) serving the saved runs: the API code would run as it is, but free backends sleep and take 30s or more to wake up, and a public server is one more thing to secure. The data never changes, so a server adds nothing.
+- **A static site** that loads exported JSON files: no server, no key, nothing to attack, and free hosting that doesn't sleep.
+
+**Chosen:** a static site.
+- `evals/demo.py` exports what the demo needs into `ui/public/demo/`: one index (the studies' scores, the scenarios with their answers, a list of runs) and one file per replayable run (its result and timeline). Runs of the same study, scenario and attempt investigated the same incident, so the demo can show them side by side.
+- Only Studies 2 and 3 recorded timelines, so only their 53 runs can be replayed. Study 1 is shown as scores.
+- The export adds the "running" and "succeeded" status events the API would have streamed, at the start and at the run's full duration.
+- **A recording bug it found:** `from_stream` turned only the `worker` node's output into finding events, so the single agent's finding was never recorded (the live UI never runs it, so nobody saw). Fixed for future runs. For the 26 recorded single-agent runs, the export adds the finding from the saved result, just before the report, at the report's time: its real time wasn't recorded. No score changes: the evaluation always read findings from the result.
+- **The UI:** one display component (`RunView`) for both the live page and the demo. The demo plays at the recorded pace (1×, 2×, 4×) with a clock that can be scrubbed, and draws each run's real graph: full, no Judge or single agent. `vite --mode demo` builds only the demo app, so the public bundle contains no code that calls the API.
+- **Pages:** a sticky bar with three sections, each sized to fit one screen on a desktop (spacing grows with the window's height above 720px). Overview explains the system and the study in three numbers, with one pulsing button into the Postgres-down incident: the one place the designs differ. An earlier version opened on that replay directly, but a visitor didn't yet know what they were watching. Incidents lists every replayable incident; one incident replays every setup on one clock at 2×, and one run shows the full detail. Results has the findings, the score table and how the comparison was kept fair. Routes live in the URL hash (`#/incident/study3/postgres-down/1`), so links can be shared and a static host needs no rewrite rules. A router library would add a dependency for five routes.
+- **Credential guard:** the export checks every file before writing any, for Anthropic and Langfuse key formats and for the actual key values in the local settings. If anything matches, nothing is written.
+- **Hosting:** Cloudflare Pages, free with a private repo and no bandwidth cap. It deploys from a `production` branch; `main` stays the development branch, and a release is a merge from `main` into `production`.
+
+**Trade-offs:**
+- The exported files (about 1.5 MB) are committed, so they must be re-exported by hand after a new study.
+- Showing the scenarios' answers is fine here: the demo is for people, and no agent runs against it.
+- The demo can't run a new investigation. That needs the local setup and an API key, as before.

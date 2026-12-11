@@ -12,6 +12,15 @@ describe('buildTimeline', () => {
     expect(lanes.logs.map((i) => i.kind)).toEqual(['tool_call', 'finding'])
     expect(lanes.deploy.map((i) => i.kind)).toEqual(['tool_call', 'finding'])
     expect(lanes.metrics).toEqual([])
+    expect(lanes.generalist).toEqual([])
+  })
+
+  it("gives the single agent its own lane", () => {
+    const { lanes } = buildTimeline(
+      items([{ type: 'worker.tool_call', worker: 'generalist', tool: 'loki_query', args: {}, ok: true }]),
+    )
+
+    expect(lanes.generalist.map((i) => i.kind)).toEqual(['tool_call'])
   })
 
   it('keeps the latest status, the plan, the judge rounds and the report', () => {

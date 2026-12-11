@@ -53,8 +53,8 @@
   }
 }
 
-/* The two animations: an agent that's working glows, and new steps settle in. Both are off
-   when the system asks for reduced motion. */
+/* The animations: an agent that's working glows, new steps settle in, and the demo's one
+   call to action pulses with a nudging arrow. All are off when the system asks for reduced motion. */
 @keyframes agent-glow {
   0%,
   100% {
@@ -73,12 +73,38 @@
 .agent-active {
   animation: agent-glow 1.6s ease-in-out infinite;
 }
+@keyframes cta-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-gold) 45%, transparent);
+  }
+  60% {
+    box-shadow: 0 0 0 11px color-mix(in srgb, var(--color-gold) 0%, transparent);
+  }
+}
+@keyframes cta-nudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(6px);
+  }
+}
+.cta {
+  animation: cta-pulse 2.4s ease-out infinite;
+}
+.cta-arrow {
+  animation: cta-nudge 1s ease-in-out infinite;
+}
 .step-in {
   animation: step-in 0.35s ease-out;
 }
 @media (prefers-reduced-motion: reduce) {
   .agent-active,
-  .step-in {
+  .step-in,
+  .cta,
+  .cta-arrow {
     animation: none;
   }
 }

@@ -18,10 +18,12 @@ export function AgentDetail({ agent, flow, timeline }: Props) {
         <ReporterDetail timeline={timeline} />
       ) : (
         <WorkerDetail
-          assignments={flow.assignments[agent]}
+          assignments={agent === 'generalist' ? [] : flow.assignments[agent]}
+          note={agent === 'generalist' ? GENERALIST_NOTE : null}
           lane={timeline.lanes[agent]}
           checks={timeline.judgeRounds.flatMap((r) => r.checks).filter((c) => c.worker === agent)}
-          planned={timeline.hypotheses.length > 0}
+          // The single agent needs no plan: it starts from the alert.
+          planned={agent === 'generalist' ? timeline.status !== null : timeline.hypotheses.length > 0}
         />
       )}
     </section>
@@ -29,6 +31,9 @@ export function AgentDetail({ agent, flow, timeline }: Props) {
 }
 
 const muted = (text: string) => <p className="text-muted">{text}</p>
+
+const GENERALIST_NOTE =
+  'Works alone from the alert, with every tool the three specialists have between them and their combined budget of 18 tool calls.'
 
 function PlannerDetail({ timeline }: { timeline: Timeline }) {
   if (timeline.hypotheses.length === 0) {
@@ -64,11 +69,13 @@ function PlannerDetail({ timeline }: { timeline: Timeline }) {
 
 function WorkerDetail({
   assignments,
+  note,
   lane,
   checks,
   planned,
 }: {
   assignments: Assignment[]
+  note: string | null
   lane: LaneItem[]
   checks: EvidenceCheck[]
   planned: boolean
@@ -79,6 +86,7 @@ function WorkerDetail({
   return (
     <>
       <div className="space-y-2">
+        {note && <p className="rounded-md border border-line p-3">{note}</p>}
         {assignments.map((a) => (
           <div
             key={a.round}

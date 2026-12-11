@@ -82,7 +82,8 @@ def from_stream(mode: str, chunk: Any) -> list[InvestigationEvent]:
             events.append(
                 PlannerDone(hypotheses=update.get("hypotheses", []), tasks=update.get("tasks", []))
             )
-        elif node == "worker":
+        # The single agent (D44) returns a finding like a worker does.
+        elif node in ("worker", "single_agent"):
             events += [WorkerFinding(finding=f) for f in update.get("findings", [])]
         elif node == "judge":
             checks = update.get("evidence_checks", [])
