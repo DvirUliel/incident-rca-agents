@@ -370,3 +370,30 @@ Each entry: context, options, decision, why, trade-offs. Newest at the bottom.
 - The same person (Claude) who wrote the prompts wrote the test set. They were written before any agent ran on them, and no prompt changes after the freeze, but it's still less independent than a third party's set.
 - Each fault is still one clean cause in a small system. No incidents with several causes at once and no missing telemetry.
 - Some answers allow more than one category where reasonable engineers would differ (CPU-bound code is a code change and a resource exhaustion; a table lock is infrastructure and a resource exhaustion).
+
+## D47. What the comparison study showed, and what we do about it
+**Context:** the study (D44) ran 3 setups × 20 scenarios × 2 runs at commit `c5e3e81` (tag `study-freeze`) for $8.29. On held-out scenarios: full 16/20, no Judge 17/20, single agent 18/20. The single agent was about 4× faster at the same cost.
+
+**Findings:**
+- **The multi-agent design didn't beat one agent** on this sandbox. With 3 services the evidence is rarely more than a couple of queries away, so parallel specialists add time without adding accuracy.
+- **The Judge helps when signals mislead** (`postgres-down`, leftover signals from the previous incident), but it isn't a guarantee: once it agreed with blaming a decoy deploy.
+- **A shared blind spot:** no setup read Postgres's own logs, so lock contention (`orders-table-lock`) went undiagnosed in all 6 runs.
+- **A method flaw:** a 90-second cooldown is shorter than how far back the agents look, so signals leaked from one incident into the next. This caused 3 of No Judge's 6 failures.
+
+**Chosen:**
+- Report the result as it is. Keep the multi-agent design as the product (the API and UI still use `full`). Don't change the frozen prompts to fix the blind spot after seeing held-out results.
+- Write the findings up in the README, including the method flaw.
+- Spend no more API credit on reruns (about $1.35 of the $10 is left).
+
+**Options considered:**
+- **Fix the Postgres blind spot and rerun:** the held-out score would become a training score, and it's over budget.
+- **Switch the product to the single agent:** this is reasonable for this sandbox, but the study can't tell us about bigger systems, where specialists and an evidence check may matter more. Kept as the main open question.
+- **Rerun with a longer cooldown:** a cleaner result, but about $8 more.
+
+**What we'd do next with more budget:**
+1. Separate the incidents properly: query windows that start at the injection, or a cooldown longer than the agents' lookback.
+2. Make the sandbox bigger and noisier: more services, background errors, and incidents with two causes at once.
+3. Add a "datastore" guide to the worker prompts, then build a new held-out set to measure it.
+4. Run more samples, so a gap of 2–3 runs means something.
+
+**Trade-offs:** an honest negative result is less flashy than "97% accuracy", but it's the result that holds up in an interview. It also shows the eval harness works: it found a training-score effect, a prompt blind spot and a flaw in its own method.
