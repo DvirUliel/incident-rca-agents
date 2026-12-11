@@ -8,8 +8,15 @@ from pydantic import BaseModel
 from evals.scenario import Split
 from evals.scoring import Score
 from investigator.config import Pipeline
+from investigator.events import InvestigationEvent
 from investigator.graph.state import EvidenceCheck
 from investigator.run import InvestigationResult
+
+
+class RecordedEvent(BaseModel):
+    # Seconds since the investigation started, so a replay can keep the original pacing.
+    at_s: float
+    event: InvestigationEvent
 
 
 class EvalRun(BaseModel):
@@ -21,6 +28,8 @@ class EvalRun(BaseModel):
     result: InvestigationResult | None = None
     # Evidence checks the score uses: the Judge's, or the same check run afterwards.
     checks: list[EvidenceCheck] = []
+    # The run's timeline as the UI would have streamed it, kept for replays (Phase 8).
+    events: list[RecordedEvent] = []
     score: Score | None = None
     grading_cost_usd: float | None = None
     error: str | None = None

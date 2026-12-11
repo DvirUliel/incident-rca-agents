@@ -1,0 +1,19 @@
+--- a/payments_service/main.py
++++ b/payments_service/main.py
+@@ -55,10 +55,11 @@ class ChargeResponse(BaseModel):
+ @app.post("/charge")
+ async def charge(request: ChargeRequest) -> ChargeResponse:
+     currency = resolve_currency(request)
+-    provider_s = await call_provider()
++    # The provider deduplicates charges with the same key, so a retried request can't
++    # charge the customer twice.
++    provider_s = await call_provider(idempotency_key=f"order-{request.order_id}")
+ 
+     charge_id = f"ch_{uuid4().hex[:12]}"
+@@ -84,7 +85,7 @@ def resolve_currency(request: ChargeRequest) -> str:
+ 
+ 
+-async def call_provider() -> float:
++async def call_provider(idempotency_key: str) -> float:
+     """Simulate the round trip to the external payment provider."""
+     delay = random.uniform(settings.provider_min_latency_s, settings.provider_max_latency_s)

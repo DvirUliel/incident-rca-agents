@@ -25,8 +25,9 @@ class GroundTruth(BaseModel):
 
 
 # tuned: used while improving the prompts. held_out: written before any agent ran on it and
-# never used for tuning, so its score is the honest one (D46).
-Split = Literal["tuned", "held_out"]
+# never used for tuning, so its score is the honest one (D46). hard: also never tuned on,
+# built with decoys to find where one agent stops being enough (D48).
+Split = Literal["tuned", "held_out", "hard"]
 
 
 class EvalScenario(BaseModel):

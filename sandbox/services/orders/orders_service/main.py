@@ -95,16 +95,21 @@ async def create_order(order: OrderIn, request: Request) -> Order:
         _history_cache[order_id] = b"h" * (chaos.state.leak_kb_per_order * 1024)
     # The connection goes back to the pool before calling payments, so a slow payments
     # service can't also tie up the database.
+    if chaos.state.analytics_errors:
+        # Non-critical: the order goes on without it. Noisy errors that don't hurt anyone.
+        logger.error(
+            "failed to publish order event to analytics",
+            extra={"order_id": order_id, "event": "order.created", "error": "broker unavailable"},
+        )
 
-    charge = ChargeRequest(order_id=order_id, amount=order.amount, currency=order.currency)
-    response = await call_downstream(
-        request.app.state.http,
-        "payments",
-        "POST",
-        f"{settings.payments_url}/charge",
-        timeout_s=payments_timeout_s(),
-        json=charge.model_dump(exclude_none=True),
-    )
+    # Release 3.11.0 switched to minor units (cents), but payments still expects whole units.
+    amount = order.amount * 100 if chaos.state.amount_in_cents else order.amount
+    charge = ChargeRequest(order_id=order_id, amount=amount, currency=order.currency)
+    if chaos.state.duplicate_charge_calls:
+        # Release 3.12.0's refactor left the old charge call in place: every order is
+        # charged twice, and only the second response is used.
+        await charge_payments(request, charge)
+    response = await charge_payments(request, charge)
 
     if response.status_code != 200:
         await set_status(pool, order_id, "payment_failed")
@@ -196,6 +201,17 @@ async def related_orders(conn: asyncpg.Connection, customer_id: str) -> int:
             extra={"query": "related_orders", "duration_ms": round(duration * 1000)},
         )
     return count
+
+
+async def charge_payments(request: Request, charge: ChargeRequest) -> httpx.Response:
+    return await call_downstream(
+        request.app.state.http,
+        "payments",
+        "POST",
+        f"{settings.payments_url}/charge",
+        timeout_s=payments_timeout_s(),
+        json=charge.model_dump(exclude_none=True),
+    )
 
 
 def payments_timeout_s() -> float:

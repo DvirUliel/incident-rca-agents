@@ -8,8 +8,8 @@ from sandbox_chaos.scenarios import SCENARIOS
 
 def test_every_deploy_scenario_has_a_diff_file() -> None:
     for scenario in SCENARIOS.values():
-        if scenario.deploy:
-            assert (deploys.DIFFS_DIR / scenario.deploy.diff_file).exists(), scenario.name
+        for deploy in scenario.deploys:
+            assert (deploys.DIFFS_DIR / deploy.diff_file).exists(), scenario.name
 
 
 def test_seed_diffs_exist() -> None:
@@ -22,9 +22,7 @@ def test_reset_then_record_deploy(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 
     deploys.reset_log()
     seeded = json.loads(deploys.LOG_FILE.read_text())
-    deploy = SCENARIOS["bad-deploy-payments"].deploy
-    assert deploy is not None
-    deploys.record_deploy(deploy)
+    deploys.record_deploy(SCENARIOS["bad-deploy-payments"].deploys[0])
     records = json.loads(deploys.LOG_FILE.read_text())
 
     assert len(records) == len(seeded) + 1

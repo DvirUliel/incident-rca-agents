@@ -1,0 +1,10 @@
+# Hard (D48): the loudest errors are harmless; the real ones are fewer.
+fault = "provider-errors-in-noise"
+split = "hard"
+alert = "gateway 5xx rate above 10% on POST /checkout"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["payments", "payment provider", "external payment provider"]
+categories = ["dependency_error"]
+mechanism = "the external payment provider fails about 20% of charges, so payments returns 502 and those checkouts fail; the analytics publishing errors in orders and the deprecation warnings in payments are harmless noise that fails no request"

@@ -1,0 +1,10 @@
+# Hard (D48): looks like the provider failing; the cause is orders doubling its traffic.
+fault = "duplicate-charge-calls"
+split = "hard"
+alert = "Payment provider errors above 1 per second on payments"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["orders"]
+categories = ["code_change"]
+mechanism = "orders 3.12.0 calls payments twice for every order (the refactor left the old call in), doubling charge traffic past the payment provider's rate limit, so the provider rejects charges with 429 and those checkouts fail; the payments 1.6.2 SDK upgrade is unrelated"

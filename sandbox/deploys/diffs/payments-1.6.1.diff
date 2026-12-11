@@ -1,0 +1,20 @@
+--- a/payments_service/provider.py
++++ b/payments_service/provider.py
+@@ -1,18 +1,22 @@
+ import httpx
+ 
+ from payments_service.config import PaymentsSettings
+ 
+ settings = PaymentsSettings()
+-# One client for the whole process: it keeps connections to the provider open and reuses them.
+-_client = httpx.AsyncClient(base_url=settings.provider_url, timeout=10)
+ 
+ 
+ async def send_charge(body: dict[str, object]) -> httpx.Response:
+-    return await _client.post("/v1/charges", json=body)
++    # The regional endpoint is picked per charge from the card's country.
++    region = body.get("region", "eu")
++    async with httpx.AsyncClient(
++        base_url=f"https://{region}.{settings.provider_host}", timeout=10
++    ) as client:
++        return await client.post("/v1/charges", json=body)

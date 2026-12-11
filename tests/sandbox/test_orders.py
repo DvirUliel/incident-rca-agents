@@ -7,6 +7,7 @@ service via httpx.MockTransport. They're skipped if Postgres isn't running.
 """
 
 import asyncio
+import json
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 
@@ -138,6 +139,49 @@ def test_release_3_10_0_makes_lookups_slow_and_logs_it(
     assert response.status_code == 200
     slow = [r for r in caplog.records if r.getMessage() == "slow query"]
     assert getattr(slow[0], "query", None) == "related_orders"
+
+
+def _record_charges(payments: FakePayments) -> list[dict[str, object]]:
+    bodies: list[dict[str, object]] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"charge_id": "ch_test", "status": "authorized"})
+
+    payments.handler = record
+    return bodies
+
+
+def test_release_3_11_0_sends_amounts_in_cents(client: TestClient, payments: FakePayments) -> None:
+    bodies = _record_charges(payments)
+    chaos.update(ChaosUpdate(amount_in_cents=True))
+
+    client.post("/orders", json=ORDER)
+
+    assert bodies[0]["amount"] == 4250
+
+
+def test_release_3_12_0_charges_every_order_twice(
+    client: TestClient, payments: FakePayments
+) -> None:
+    bodies = _record_charges(payments)
+    chaos.update(ChaosUpdate(duplicate_charge_calls=True))
+
+    assert client.post("/orders", json=ORDER).status_code == 201
+    assert len(bodies) == 2
+    assert bodies[0] == bodies[1]
+
+
+def test_analytics_errors_are_logged_but_orders_succeed(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    chaos.update(ChaosUpdate(analytics_errors=True))
+
+    with caplog.at_level("ERROR"):
+        response = client.post("/orders", json=ORDER)
+
+    assert response.status_code == 201
+    assert "failed to publish order event to analytics" in caplog.messages
 
 
 def test_pool_exhaustion_returns_503(

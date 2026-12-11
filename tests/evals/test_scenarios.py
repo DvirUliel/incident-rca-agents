@@ -22,3 +22,9 @@ def test_held_out_set_has_ten_scenarios_with_varied_alerts() -> None:
     assert len(held_out) == 10
     # The point of the held-out set (D46): not one alert repeated across most scenarios.
     assert len({s.alert for s in held_out}) == len(held_out)
+
+
+def test_hard_set_has_five_scenarios_with_varied_alerts() -> None:
+    hard = [s for s in load_scenarios() if s.split == "hard"]
+    assert len(hard) == 5
+    assert len({s.alert for s in hard}) == len(hard)

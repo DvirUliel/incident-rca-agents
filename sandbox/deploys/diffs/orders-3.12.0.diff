@@ -1,0 +1,40 @@
+--- a/orders_service/payments_client.py
++++ b/orders_service/payments_client.py
+@@ -0,0 +1,20 @@
++import httpx
++from sandbox_common.downstream import call_downstream
++
++from orders_service.config import OrdersSettings
++
++
++async def charge(
++    http: httpx.AsyncClient, settings: OrdersSettings, body: dict[str, object]
++) -> httpx.Response:
++    """All calls to payments go through here, so timeouts and headers live in one place."""
++    return await call_downstream(
++        http,
++        "payments",
++        "POST",
++        f"{settings.payments_url}/charge",
++        timeout_s=settings.payments_timeout_s,
++        json=body,
++    )
+--- a/orders_service/main.py
++++ b/orders_service/main.py
+@@ -12,6 +12,7 @@ from sandbox_common.downstream import call_downstream
+ 
+ from orders_service.config import OrdersSettings
+ from orders_service.db import PoolExhaustedError, acquire, register_pool_metrics
++from orders_service import payments_client
+ from orders_service.migrations import migrate
+ 
+@@ -85,6 +86,9 @@ async def create_order(order: OrderIn, request: Request) -> Order:
+     # service can't also tie up the database.
+ 
+     charge = ChargeRequest(order_id=order_id, amount=order.amount, currency=order.currency)
++    response = await payments_client.charge(
++        request.app.state.http, settings, charge.model_dump(exclude_none=True)
++    )
+     response = await call_downstream(
+         request.app.state.http,
+         "payments",

@@ -370,3 +370,83 @@ Each entry: context, options, decision, why, trade-offs. Newest at the bottom.
 - The same person (Claude) who wrote the prompts wrote the test set. They were written before any agent ran on them, and no prompt changes after the freeze, but it's still less independent than a third party's set.
 - Each fault is still one clean cause in a small system. No incidents with several causes at once and no missing telemetry.
 - Some answers allow more than one category where reasonable engineers would differ (CPU-bound code is a code change and a resource exhaustion; a table lock is infrastructure and a resource exhaustion).
+
+## D47. What the comparison study showed, and what we do about it
+**Context:** the study (D44) ran 3 setups × 20 scenarios × 2 runs at commit `c5e3e81` (tag `study-freeze`) for $8.29. On held-out scenarios: full 16/20, no Judge 17/20, single agent 18/20. The single agent was about 4× faster at the same cost.
+
+**Findings:**
+- **The multi-agent design didn't beat one agent** on this sandbox. With 3 services the evidence is rarely more than a couple of queries away, so parallel specialists add time without adding accuracy.
+- **The Judge helps when signals mislead** (`postgres-down`, leftover signals from the previous incident), but it isn't a guarantee: once it agreed with blaming a decoy deploy.
+- **A shared blind spot:** no setup read Postgres's own logs, so lock contention (`orders-table-lock`) went undiagnosed in all 6 runs.
+- **A method flaw:** a 90-second cooldown is shorter than how far back the agents look, so signals leaked from one incident into the next. This caused 3 of No Judge's 6 failures.
+
+**Chosen:**
+- Report the result as it is. Keep the multi-agent design as the product (the API and UI still use `full`). Don't change the frozen prompts to fix the blind spot after seeing held-out results.
+- Write the findings up in the README, including the method flaw.
+- Spend no more API credit on reruns (about $1.35 of the $10 is left).
+
+**Options considered:**
+- **Fix the Postgres blind spot and rerun:** the held-out score would become a training score, and it's over budget.
+- **Switch the product to the single agent:** this is reasonable for this sandbox, but the study can't tell us about bigger systems, where specialists and an evidence check may matter more. Kept as the main open question.
+- **Rerun with a longer cooldown:** a cleaner result, but about $8 more.
+
+**What we'd do next with more budget:**
+1. Separate the incidents properly: query windows that start at the injection, or a cooldown longer than the agents' lookback.
+2. Make the sandbox bigger and noisier: more services, background errors, and incidents with two causes at once.
+3. Add a "datastore" guide to the worker prompts, then build a new held-out set to measure it.
+4. Run more samples, so a gap of 2–3 runs means something.
+
+**Trade-offs:** an honest negative result is less flashy than "97% accuracy", but it's the result that holds up in an interview. It also shows the eval harness works: it found a training-score effect, a prompt blind spot and a flaw in its own method.
+
+## D48. Study 2: hard scenarios, to find where one agent stops being enough
+**Context:** Study 1 (D47) couldn't tell the setups apart. Its scenarios have one clean cause each, so a single agent found the answer in a few queries (13s and about 3 pieces of evidence per run on average). That shows the scenarios were too easy for this question, not that specialists never help. A multi-agent design should pay off when an agent's first plausible story is wrong and only a second source shows it. Study 1 never tested that. The budget is about $5.
+
+**Chosen:**
+- **5 hard scenarios** (`HARD` in `scenarios.py`, `split = "hard"`), each built around a decoy and a cause that needs more than one source to confirm:
+  - `release-train-amount-units`: three services deploy together. Orders 3.11.0 sends amounts in cents, so payments rejects large charges and overcharges the rest. The errors are in payments and so is the most recent deploy, but the cause is in orders.
+  - `duplicate-charge-calls`: orders 3.12.0 calls payments twice per order. The doubled traffic hits the provider's rate limit, which looks like a provider outage. A payments SDK upgrade lands at the same time.
+  - `provider-slow-with-slow-queries`: the provider slows to about 2s and charges time out. An orders query slows a little at the same time, but it's a side issue.
+  - `provider-errors-in-noise`: the provider fails 20% of charges, while orders logs harmless analytics errors on every order, more of them than the real errors.
+  - `payments-connection-per-charge`: payments 1.6.1 opens a new provider connection per charge. The provider latency metric doesn't include it, so the provider looks healthy and the slowness is inside payments. An orders logging deploy lands at the same time.
+- **New sandbox behaviour to support them:**
+  - Four chaos flags: `amount_in_cents`, `duplicate_charge_calls`, `analytics_errors`, `provider_connect_ms`.
+  - Two provider rules that are always on: a single-charge limit of 10,000, and a rate limit of 6/s with a burst of 8. Normal traffic, about 4 charges/s with amounts of 5–300, never hits either.
+  - Scenarios can record several deploys with one timestamp (`deploys` list), like a release train. The real one is recorded first, so it isn't the most recent.
+- **Same setups, same frozen prompts.** Only the incidents change. They're written and checked live before any agent runs, then frozen. We run once and report whatever comes out. Changing tasks until multi-agent wins would make the result meaningless.
+- **Fix Study 1's method flaw:** the default cooldown goes from 90s to 300s, longer than the agents' default 5-minute lookback before the alert. The previous incident has then aged out of every default query window.
+- **Record each run's timeline** (`EvalRun.events`, with seconds since start) so Study 2's runs can be replayed in the Phase 8 demo at no extra cost.
+
+**Options considered:**
+- **A bigger sandbox with more services:** closer to where multi-agent designs are expected to help, but it's days of work, and every run would cost more.
+- **Incidents with two real causes:** more realistic, but the report and scoring assume one root cause, so grading would get ambiguous.
+- **Background noise that is always on:** it would also change the tuned and held-out scenarios and break comparison with Study 1. So the noise only starts with the hard scenario.
+- **Tightening the single agent's budget:** it would make the single agent lose for a reason we chose, not one the task forced.
+
+**Trade-offs and weak spots:**
+- The hard set is designed on purpose to stress the single agent's tendency to stop early. It's a stress test, not a sample of typical incidents, and the write-up must say so.
+- The same author wrote the decoys and the prompts.
+- 5 scenarios × 2 runs = 10 runs per setup. Only a large gap would mean anything.
+- Version metrics change at the moment of injection for every deploy in a scenario, so timing alone can't single out the bad deploy. That's intended.
+
+**Result (Dec 11, commit `7a0a649`, tag `study2-freeze`, about $3.40 with the pilot):** every setup got every hard scenario right, 15/15 each. Mean cost was $0.065 (full), $0.045 (no Judge) and $0.094 (single agent). Mean time was 41s, 31s and 15s. The results file says `7a0a649-dirty` only because the pilot's results file was untracked at the time; no code changed after the tag.
+- **Why the decoys didn't work:** in every scenario the decisive clue was one or two queries away. In three it was a bug visible in a deploy diff, and in two it was one clear metric. A strong model reads the diffs and checks the metric before answering, so the decoys only fool an agent that doesn't check.
+- **What it did show:** multi-agent with cheap workers costs about half of one strong agent at the same accuracy.
+- **What I'd do differently:** screen each new scenario with the cheapest discriminating test first (the single agent alone, once), and only run every setup on scenarios it fails. Running everything at once cost about $3 to learn that the set was too easy.
+
+## D49. Study 3: re-testing the one gap Study 1 found
+**Context:** across Studies 1 and 2 (25 scenarios), the only scenario where the multi-agent design beat the single agent was `postgres-down`: full 2/2, single 0/2. Two runs against two could be luck. The user asked not to change the system or prompts any further, and about $1.65 was left.
+
+**Chosen:** re-run `postgres-down` 4 more times with full and single agent on the same incident, with no system or prompt change (commit `7a0a649`). Stop and report before spending more.
+
+**Result (about $0.57):** full 4/4 and single 1/4, so 6/6 against 1/6 with Study 1. Fisher's exact test gives one-sided p ≈ 0.008.
+- **Why:** the single agent found "cannot resolve the postgres hostname" in orders' logs after 3–4 of its 18 allowed tool calls, said the reason was unclear, and blamed orders. The specialists made 11–22 calls between them and found "the database system is shutting down", which shows Postgres itself went down.
+- **The Judge's part was small:** it sent the workers back in 1 of 6 runs. The win comes mainly from breadth: several agents searching different sources don't stop at the first plausible story.
+
+**Options considered:**
+- **A single agent on Haiku**, cost-matched to the workers: it would show what one cheap agent can do, but it adds little now that the strong single agent already fails here. Skipped to keep budget.
+- **Building a bigger sandbox to find more such cases:** the right next step, but out of budget.
+
+**Trade-offs and honesty notes:**
+- It's one scenario, chosen after seeing results. The fresh runs make it a real test of that observation, but not proof that the pattern is general.
+- It's a tuned scenario, so the worker prompts may have been fitted to it, which could favour the multi-agent setups.
+- **The conclusion we claim:** one agent is enough when the answer is close at hand. Multi-agent earns its cost when the first plausible answer is wrong and only a wider search finds the real one.

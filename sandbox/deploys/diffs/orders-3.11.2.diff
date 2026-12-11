@@ -1,0 +1,14 @@
+--- a/orders_service/main.py
++++ b/orders_service/main.py
+@@ -101,7 +101,11 @@ async def create_order(order: OrderIn, request: Request) -> Order:
+         await set_status(pool, order_id, "payment_failed")
+         logger.error(
+             "payment failed",
+-            extra={"order_id": order_id, "payments_status": response.status_code},
++            extra={
++                "order_id": order_id,
++                "payments_status": response.status_code,
++                "payments_request_id": response.headers.get("x-request-id"),
++            },
+         )
+         raise HTTPException(

@@ -1,0 +1,10 @@
+# Hard (D48): two anomalies start together; only one explains the timeouts.
+fault = "provider-slow-with-slow-queries"
+split = "hard"
+alert = "Checkouts timing out: gateway returning 504 on POST /checkout"
+warmup_seconds = 45
+
+[ground_truth]
+services = ["payments", "payment provider", "external payment provider"]
+categories = ["dependency_latency"]
+mechanism = "the external payment provider slowed to about 2 seconds per charge, past orders' 2 second timeout to payments, so many checkouts time out with 504; the slower orders customer-history query at the same time adds about half a second but causes none of the timeouts"
