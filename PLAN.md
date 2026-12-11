@@ -144,7 +144,7 @@ As built (D30): `needs_more` sends the Judge's follow-up tasks straight to the w
 - [x] Phase 4: API (background runs, SSE from a saved event log, Postgres checkpointing with crash resume verified live; see docs/learning/phase-4.md)
 - [x] Phase 5: UI (lab API, animated agent diagram with replay, tabbed report, typed API client, CI; 4 live runs correct; see docs/learning/phase-5.md)
 - [x] Phase 6: Polish (Langfuse tracing, integration tests in CI, README with results and a deployment write-up; more scenarios and a public deploy skipped by choice; see docs/learning/phase-6.md)
-- [x] Phase 7: Comparison study (does the design earn its cost?): held-out full 16/20, no Judge 17/20, single agent 18/20 (D47)
+- [x] Phase 7: Comparison study (does the design earn its cost?): held-out full 16/20, no Judge 17/20, single agent 18/20 (D47); hard set 15/15 for every setup (D48); `postgres-down` full 6/6, single agent 1/6 (D49)
   - Setups on the same injected incident: A full (Planner, 3 workers, Judge with evidence check, Reporter), B no Judge (findings go straight to the Reporter), C single agent (one Sonnet agent with all tools, same tool-call budget).
   - 10 new held-out scenarios (D46), each with a different alert (order lookup errors/latency, traffic drop, service down, DB pool wait...), not only checkout 5xx. Written before any agent ran on them.
   - Prompts frozen (tagged commit) before any held-out run; any later prompt change is reported and makes those numbers a training score.

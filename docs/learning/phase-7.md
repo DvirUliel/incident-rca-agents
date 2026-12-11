@@ -18,11 +18,15 @@ runner: for each scenario
 - **Quoting rule** (D45): a snippet must be one unbroken excerpt, with "..." for gaps.
 - **10 held-out scenarios** (D46), each with a different alert. They needed new sandbox mechanics: 6 chaos flags, stopping orders or payments, a background job that locks a table, and Postgres lock-wait logging.
 - **Prompt freeze:** the tag `study-freeze` marks the commit measured. No prompt change after it.
+- **Study 2, 5 hard scenarios** (D48): decoys such as release trains, error noise and a healthy-looking provider metric. They needed 4 new chaos flags, a provider rate limit and charge limit, and several deploys per scenario. Also: a 300s cooldown, and every run's timeline is saved for replays. Frozen at `study2-freeze`.
+- **Study 3** (D49): `postgres-down` re-run 4 times to test the one gap Study 1 found. No system change.
 
 ## How to run
 ```bash
 uv run python -m evals.runner --setups full no_judge single_agent --repeat 2 --label study
 uv run python -m evals.runner --split held_out --only orders-table-lock   # one held-out scenario
+uv run python -m evals.runner --split hard --setups full no_judge single_agent --repeat 3 --label study2
+uv run python -m evals.runner --only postgres-down --setups full single_agent --repeat 4 --label study3
 uv run chaos inject orders-table-lock && uv run chaos reset                # see a fault yourself
 ```
 
@@ -35,8 +39,9 @@ uv run chaos inject orders-table-lock && uv run chaos reset                # see
 6. `evals/audit.py` and `evals/scoring.py`: the after-the-fact check and the new metric
 7. `sandbox/chaos/sandbox_chaos/scenarios.py` (`HELD_OUT`) and `control.py` (stopping services, the DB job, reset order)
 8. `evals/scenarios/*.toml`: the `split` field and ground truth
-9. `evals/results/20261210-152543-study.md`: the results
-10. `docs/learning/decisions.md`: D44–D47
+9. `evals/results/`: `20261210-152543-study.md`, `20261211-102351-study2.md`, `20261211-145600-study3-postgres.md`
+10. `evals/report.py` (`RecordedEvent`) and `_investigate` in `evals/runner.py`: how each run's timeline is saved
+11. `docs/learning/decisions.md`: D44–D49
 
 ## Key concepts
 
@@ -50,26 +55,33 @@ uv run chaos inject orders-table-lock && uv run chaos reset                # see
 
 **Small samples.** 20 runs per setup per split. A difference of 2 runs is 10 percentage points, but it's well within noise. The honest reading is "no measurable difference", not "the single agent is better".
 
-## What the study found
-| Held-out | Full | No Judge | Single agent |
-|---|---|---|---|
-| Root cause correct | 16/20 | 17/20 | 18/20 |
-| Mean time | 49s | 34s | 13s |
-| Mean cost | $0.076 | $0.047 | $0.078 |
+**Testing a gap you've already seen.** Study 1 showed one possible gap, 2/2 against 0/2. Choosing that scenario and quoting the same runs would be cherry-picking. Re-running it on fresh incidents turns the observation into a test. Fisher's exact test asks how likely a split this lopsided is if both setups were equally good: for 6/6 against 1/6 it's under 1%.
 
-1. **One agent matched the multi-agent design**, about 4× faster. The sandbox is small: the evidence is usually a couple of queries away.
-2. **The Judge helps when signals mislead** (`postgres-down`: full 2/2, single 0/2), but once it agreed with a decoy deploy.
-3. **A shared blind spot:** no setup read Postgres's own logs, so `orders-table-lock` failed in all 6 runs.
-4. **A method flaw:** the 90-second cooldown is shorter than how far back the agents look. Leftover signals from the previous incident caused 3 of No Judge's 6 failures.
-5. **Quoting improved:** rejected evidence fell from 11% to 4%.
+**Screen before you scale.** Before paying for a full comparison, check the test can show a difference at all: run the strongest baseline once, cheaply. If it already solves the task, the task can't separate the designs. Study 2 skipped this step and paid about $3 to learn its tasks were too easy.
+
+## What the studies found
+| Root cause correct | Full | No Judge | Single agent |
+|---|---|---|---|
+| Study 1, held-out (20 runs) | 16/20 | 17/20 | 18/20 |
+| Study 2, hard (15 runs) | 15/15 | 15/15 | 15/15 |
+| Study 3, `postgres-down` (6 runs, with Study 1's) | 6/6 | | 1/6 |
+| Mean time, Study 2 | 41s | 31s | 15s |
+| Mean cost, Study 2 | $0.065 | $0.045 | $0.094 |
+
+1. **On most incidents one agent matched the multi-agent design**, 2–4× faster. The sandbox is small, and the evidence is usually a couple of queries away, even with decoys (Study 2).
+2. **Multi-agent wins when the obvious answer is wrong** (Study 3). With Postgres down, the single agent stopped after 3–4 queries and blamed orders. The specialists searched wider and found Postgres shutting down. The win comes from breadth; the Judge stepped in once in 6 runs.
+3. **Multi-agent was cheaper:** Haiku workers plus Sonnet planning cost about half of one Sonnet agent.
+4. **A shared blind spot:** no setup read Postgres's own logs, so `orders-table-lock` failed in all 6 runs.
+5. **A method flaw in Study 1:** the 90-second cooldown let signals leak between incidents, which caused 3 of No Judge's 6 failures. Fixed in Studies 2 and 3 with 300 seconds.
+6. **Quoting improved:** rejected evidence fell from 11% to 4%.
 
 ## Interview questions
 
 1. **Did the multi-agent design work better than a single agent?**
-   Not on this test system. On held-out scenarios, one Sonnet agent with the same tools scored 18/20 against 16/20 for the full pipeline: no real difference at this sample size, and it was about 4× faster. My reading: with 3 services the evidence is usually a couple of queries away, so parallel specialists don't add accuracy. I'd only claim the multi-agent design helps after showing it on a bigger, noisier system.
+   Mostly no, with one clear exception. On 24 of 25 scenarios, one Sonnet agent with the same tools was as accurate and 2–4× faster. The exception is Postgres going down: the errors show up in orders, and the single agent blamed orders in 5 of 6 runs after 3–4 queries. The multi-agent setup searched logs, metrics and deploys in parallel, found "the database system is shutting down", and got 6 of 6. So multi-agent pays off when the first plausible answer is wrong and a wider search is needed to find the real one.
 
 2. **Then why keep the multi-agent design?**
-   The study doesn't say it's worse, only that this sandbox can't tell them apart. The Judge did help in the misleading cases: Postgres being down, and leftover signals. In production I'd test both on real past incidents before choosing. If they still tie, the single agent wins on latency.
+   Three reasons. It's more robust when the obvious story is wrong, which is exactly when an RCA matters most. It's cheaper: cheap workers with a strong planner cost about half of one strong agent. And it leaves a much bigger record of checked evidence. The cost is latency, 30–40s against 15s, which is fine for an incident report. If I could choose per alert, I'd start with one agent and escalate to the full pipeline when its evidence is thin.
 
 3. **How did you make the comparison fair?**
    Same incident: one injection, all setups at once, same alert time. Same Reporter. Same tools, and the single agent got the workers' combined budget. The single agent used the strong model, so it wasn't a strawman. The same evidence check ran for every setup, as a measurement only. Held-out scenarios were written and checked before any agent ran, and the prompts were frozen with a git tag.
@@ -87,11 +99,18 @@ uv run chaos inject orders-table-lock && uv run chaos reset                # see
    Two things. First, evidence that can't be faked: every cited query is re-run. Second, a second look when the first story is convincing but wrong. It doesn't raise average accuracy on easy incidents, and it costs about 50% more money and time than no Judge.
 
 8. **How much did this cost, and how did you budget it?**
-   About $8.65 of $10: a $0.35 pilot on 2 scenarios to check the setup and estimate cost, then 120 runs for $8.29. The pilot is what showed that one scenario across 3 setups costs about $0.17, which set 2 repeats as the plan.
+   About $12.60 across three studies. Study 1 was about $8.65: a pilot, then 120 runs. Study 2 was about $3.40, and that's where I'd budget differently. I ran 45 investigations on scenarios that turned out too easy. Screening each one with the single agent first would have shown that for about $0.45. Study 3 was about $0.57, for a targeted re-test of one observation.
+
+9. **Your hard scenarios didn't separate the designs. What went wrong?**
+   They were hard for a careless reader, not a careful one. Each decoy could be ruled out by one diff or one metric, and a strong model checks those before answering. What actually separated the designs was different: a misleading first clue whose explanation needs a broad search. That's a lesson about test design. A hard task for a single agent is one where stopping early is wrong and looks right, not just one with distractions.
+
+10. **Isn't picking `postgres-down` for Study 3 cherry-picking?**
+   It would be if I'd quoted Study 1's runs alone. I picked it because Study 1 hinted at a gap, then ran it again on fresh incidents to test that, and I say so in the write-up. The fair claim is narrow: one failure pattern, confirmed. I'd want more scenarios of that type, on a bigger system, before claiming it's general.
 
 ## Limitations
-- 20 runs per setup per split: differences of 2–3 runs are noise.
+- 20 runs per setup per split in Study 1, 15 in Study 2: differences of 2–3 runs are noise.
 - One test system with 3 services and one clean cause per incident.
-- Leftover signals between incidents (90-second cooldown).
+- The multi-agent win rests on one scenario, chosen after seeing results (though re-tested on fresh runs).
+- Leftover signals between incidents in Study 1 (90-second cooldown); fixed for Studies 2 and 3.
 - The held-out scenarios were written by the same author as the prompts, though before any agent ran on them.
 - One single-agent design was tested. A better prompt or tool layout might change the result, in either direction.
