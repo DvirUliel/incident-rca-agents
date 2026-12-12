@@ -20,3 +20,6 @@ ui/dist/
 .vscode/
 
 sandbox/deploys/deploys.json
+
+# Personal interview notes, not part of the repo
+docs/learning/interview-summary.md

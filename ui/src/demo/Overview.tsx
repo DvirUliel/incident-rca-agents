@@ -21,8 +21,8 @@ const GAP = 'gap-y-[clamp(1.5rem,calc(1.5rem_+_(100vh_-_720px)_*_0.12),4rem)]'
 export function Overview({ index }: { index: DemoIndex }) {
   const team = incidentRuns(index, HERO.study, HERO.scenario, HERO.attempt).find((r) => r.setup === 'full')
   return (
-    <div className={`mx-auto grid w-full max-w-7xl flex-1 content-center px-6 pt-6 pb-8 ${GAP}`}>
-      <section className="grid items-center gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,34rem)]">
+    <div className={`mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 content-center px-6 pt-6 pb-8 ${GAP}`}>
+      <section className="grid grid-cols-1 items-center gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,34rem)]">
         <div className="space-y-4">
           <h2 className="font-display text-4xl leading-tight text-ink">
             AI agents that find the root cause of a production incident
@@ -97,7 +97,7 @@ function TeamDiagram({ id }: { id: string }) {
 export function Results({ index }: { index: DemoIndex }) {
   const total = index.scores.reduce((n, s) => n + s.runs, 0)
   return (
-    <div className="mx-auto grid w-full max-w-7xl gap-x-10 gap-y-8 px-6 pt-6 pb-6 xl:grid-cols-[minmax(0,1fr)_21rem]">
+    <div className="mx-auto grid w-full max-w-7xl grid-cols-1 gap-x-10 gap-y-8 px-6 pt-6 pb-6 xl:grid-cols-[minmax(0,1fr)_21rem]">
       {/* Spacing grows with the window's height above 720px, where the page fits with the
           minimum, so a tall screen gets room instead of empty space at the bottom. */}
       <div className="space-y-[clamp(1.5rem,calc(1.5rem_+_(100vh_-_720px)_*_0.1),3.5rem)]">
@@ -178,7 +178,7 @@ function ScoreTable({ studies, scores }: { studies: Study[]; scores: SetupScore[
     return splits.map((split) => ({ study, split, scores: own.filter((s) => s.split === split) }))
   })
   return (
-    <div className="overflow-x-auto rounded-lg border border-line">
+    <div className="relative overflow-x-auto rounded-lg border border-line">
       <table className="w-full min-w-[40rem] text-sm">
         <caption className="sr-only">Root cause correct, mean cost and mean time per setup</caption>
         <thead className="bg-surface text-left text-muted">
@@ -234,7 +234,7 @@ function ScoreCell({ score }: { score: SetupScore | undefined }) {
 function IncidentTable({ index }: { index: DemoIndex }) {
   const studies = index.studies.filter((study) => index.runs.some((r) => r.study === study.id))
   return (
-    <div className="overflow-x-auto rounded-lg border border-line">
+    <div className="relative overflow-x-auto rounded-lg border border-line">
       <table className="w-full min-w-[48rem] text-base">
         <caption className="sr-only">Each run's answer, right or wrong, per setup</caption>
         <thead className="bg-surface text-left text-muted">
