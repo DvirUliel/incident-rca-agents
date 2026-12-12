@@ -39,12 +39,12 @@ function Playback({ runs, title, autoplay, speed }: PlaybackProps) {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center justify-between gap-6 border-b border-line px-5 py-3 max-lg:flex-wrap">
         <div className="min-w-0 flex-1">{title}</div>
-        <div className="shrink-0">
+        <div className="max-lg:w-full lg:shrink-0">
           <ClockControls clock={clock} />
         </div>
       </div>
       <div
-        className={`grid min-h-0 flex-1 divide-line max-lg:divide-y lg:divide-x ${runs.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-2'}`}
+        className={`grid min-h-0 flex-1 grid-cols-1 divide-line max-lg:divide-y lg:divide-x ${runs.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-2'}`}
       >
         {runs.map((run) => (
           <Lane key={run.id} run={run} clock={clock} />
@@ -66,10 +66,10 @@ function Lane({ run, clock }: { run: DemoRun; clock: Clock }) {
   const ended = clock.t >= endOf(run.events)
 
   return (
-    <section aria-label={SETUP_NAMES[run.setup]} className="flex min-h-0 flex-col gap-2 px-5 py-3">
+    <section aria-label={SETUP_NAMES[run.setup]} className="flex min-h-0 min-w-0 flex-col gap-2 px-5 py-3">
       <header>
         <h3 className="font-display text-xl text-ink">{SETUP_NAMES[run.setup]}</h3>
-        <p className="truncate text-xs text-muted">{SETUP_DESCRIPTIONS[run.setup]}</p>
+        <p className="text-xs text-muted lg:truncate">{SETUP_DESCRIPTIONS[run.setup]}</p>
       </header>
       {/* Sized from the window's height, so on a short screen the diagram shrinks instead of
           pushing the answer off it. */}

@@ -47,7 +47,7 @@ export function FlowGraph({ flow, timeline, selected = null, onSelect, compact =
   const layout = LAYOUTS[flow.shape]
   return (
     <div className="overflow-x-auto">
-      <div className={`relative aspect-[1000/400] w-full ${compact ? 'min-w-[22rem]' : 'min-w-[40rem]'}`}>
+      <div className={`relative aspect-[1000/400] w-full ${compact ? 'min-w-[18rem]' : 'min-w-[40rem]'}`}>
         <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full" aria-hidden="true">
           {flow.edges.map((edge) => (
             <EdgePath

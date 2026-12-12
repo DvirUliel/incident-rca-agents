@@ -4,7 +4,7 @@ import { elapsed } from '../lib/format'
 /** Play, pause, scrub and speed for a recorded run. */
 export function ClockControls({ clock }: { clock: Clock }) {
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-3 max-lg:w-full max-lg:flex-wrap">
       <button className="button w-20" onClick={clock.playing ? clock.pause : clock.play}>
         {clock.playing ? 'Pause' : clock.t >= clock.end ? 'Replay' : 'Play'}
       </button>
@@ -16,12 +16,12 @@ export function ClockControls({ clock }: { clock: Clock }) {
         step={0.1}
         value={clock.t}
         onChange={(e) => clock.seek(Number(e.target.value))}
-        className="w-40 accent-gold"
+        className="w-40 accent-gold max-lg:order-last max-lg:w-full"
       />
-      <span className="w-24 font-mono text-xs tabular-nums text-muted">
+      <span className="w-24 shrink-0 font-mono text-xs tabular-nums text-muted">
         {elapsed(clock.t * 1000)} / {elapsed(clock.end * 1000)}
       </span>
-      <div role="group" aria-label="Replay speed" className="flex rounded-md border border-line">
+      <div role="group" aria-label="Replay speed" className="flex shrink-0 rounded-md border border-line">
         {CLOCK_SPEEDS.map((speed) => (
           <button
             key={speed}
